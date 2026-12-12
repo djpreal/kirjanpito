@@ -62,7 +62,7 @@ footer{text-align:center;padding:25px;color:#77847d;font-size:12px}
 
 <header>
 <h1>Yrityskirjanpito</h1>
-<p>Osakeyhtiö · Tilikausi 2026 · Versio 0.5 + Supabase (Tulot, Menot, ALV &amp; Kirjanpito)</p>
+<p>Osakeyhtiö · Tilikausi 2026 · Versio 0.6 + Supabase (Tulot, Menot, ALV &amp; Kirjanpito)</p>
 </header>
 
 <nav>
@@ -574,6 +574,52 @@ const DB_NAME = 'YrityskirjanpitoDB';
 const DB_VERSION = 1;
 let db;
 
+// Paikallinen lista poistetun datan ID:istä, jottei Supabase-synkronointi tuo niitä takaisin
+// ennen kuin pilvipoisto on onnistunut.
+const TOMBSTONE_KEY = 'deleted_ids_v1';
+let tombstones = { receipts: [], crypto: [], journal: [] };
+
+function loadTombstones() {
+ try {
+  const raw = localStorage.getItem(TOMBSTONE_KEY);
+  if (raw) {
+   const parsed = JSON.parse(raw);
+   tombstones = {
+    receipts: Array.isArray(parsed.receipts) ? parsed.receipts : [],
+    crypto: Array.isArray(parsed.crypto) ? parsed.crypto : [],
+    journal: Array.isArray(parsed.journal) ? parsed.journal : []
+   };
+  }
+ } catch (_) {}
+}
+
+function saveTombstones() {
+ try {
+  localStorage.setItem(TOMBSTONE_KEY, JSON.stringify(tombstones));
+ } catch (_) {}
+}
+
+function addTombstone(storeName, id) {
+ if (!id) return;
+ if (!tombstones[storeName]) tombstones[storeName] = [];
+ if (!tombstones[storeName].includes(id)) {
+  tombstones[storeName].push(id);
+  saveTombstones();
+ }
+}
+
+function clearTombstone(storeName, id) {
+ if (!id || !tombstones[storeName]) return;
+ tombstones[storeName] = tombstones[storeName].filter(x => x !== id);
+ saveTombstones();
+}
+
+function isTombstoned(storeName, id) {
+ return Boolean(id && tombstones[storeName] && tombstones[storeName].includes(id));
+}
+
+loadTombstones();
+
 function openDB() {
  return new Promise((resolve, reject) => {
   if (!window.indexedDB) {
@@ -627,6 +673,9 @@ function getAll(name) {
 function put(name, value) {
  return new Promise((resolve, reject) => {
   try {
+   if (value && value.id && (name === 'receipts' || name === 'crypto' || name === 'journal')) {
+    clearTombstone(name, value.id);
+   }
    const r = store(name, 'readwrite').put(value);
    r.onsuccess = () => resolve();
    r.onerror = () => reject(r.error);
@@ -639,6 +688,9 @@ function put(name, value) {
 function deleteRecord(name, id) {
  return new Promise((resolve, reject) => {
   try {
+   if (name === 'receipts' || name === 'crypto' || name === 'journal') {
+    addTombstone(name, id);
+   }
    const r = store(name, 'readwrite').delete(id);
    r.onsuccess = () => resolve();
    r.onerror = () => reject(r.error);
@@ -725,7 +777,7 @@ function calcLineAmounts(grossAmount, vatRateRaw, deductible = true) {
 
 function buildItemsFromResult(result, entryType = 'expense') {
  const defaultCat = entryType === 'income' ? 'Myyntitulot' : 'Muut';
- const defaultVat = entryType === 'income' ? 25.5 : 25.5;
+ const defaultVat = 25.5;
  const rawItems = Array.isArray(result?.items) ? result.items : [];
 
  if (!rawItems.length) {
@@ -937,6 +989,37 @@ function sbHeaders(cfg, extra = {}) {
  };
 }
 
+async function deleteRemoteRow(cfg, table, id) {
+ if (!cfg?.configured || !id) return true;
+ const res = await fetch(
+  cfg.url + '/rest/v1/' + table + '?id=eq.' + encodeURIComponent(id),
+  {
+   method: 'DELETE',
+   headers: sbHeaders(cfg)
+  }
+ );
+ if (!res.ok) {
+  const txt = await res.text().catch(() => '');
+  throw new Error(`Supabase-poisto epäonnistui (${table}, HTTP ${res.status}): ${txt}`);
+ }
+ return true;
+}
+
+async function deleteRemoteRowsByReceiptId(cfg, receiptId) {
+ if (!cfg?.configured || !receiptId) return;
+ const res = await fetch(
+  cfg.url + '/rest/v1/journal?receiptId=eq.' + encodeURIComponent(receiptId),
+  {
+   method: 'DELETE',
+   headers: sbHeaders(cfg)
+  }
+ );
+ if (!res.ok) {
+  const txt = await res.text().catch(() => '');
+  throw new Error(`Supabase-kirjanpitoviennin poisto epäonnistui (HTTP ${res.status}): ${txt}`);
+ }
+}
+
 async function testSupabase() {
  const cfg = getSupabaseConfig();
  const status = document.getElementById('supabaseStatus');
@@ -1006,6 +1089,7 @@ function serializeReceiptForCloud(record) {
 }
 
 async function upsertTableRow(cfg, table, row) {
+ if (row?.id && isTombstoned(table, row.id)) return;
  const res = await fetch(
   cfg.url + '/rest/v1/' + table + '?on_conflict=id',
   {
@@ -1037,6 +1121,7 @@ async function fetchTableRows(cfg, table) {
 async function syncReceiptToSupabase(record) {
  const cfg = getSupabaseConfig();
  if (!cfg.configured) return;
+ if (record?.id && isTombstoned('receipts', record.id)) return;
  const path = await uploadReceiptBlob(cfg, record);
  const row = serializeReceiptForCloud({ ...record, storage_path: path });
  await upsertTableRow(cfg, 'receipts', row);
@@ -1045,7 +1130,34 @@ async function syncReceiptToSupabase(record) {
 async function syncRowToSupabase(table, row) {
  const cfg = getSupabaseConfig();
  if (!cfg.configured) return;
+ if (row?.id && isTombstoned(table, row.id)) return;
  await upsertTableRow(cfg, table, row);
+}
+
+async function flushTombstonesToSupabase(cfg) {
+ if (!cfg?.configured) return;
+
+ for (const id of [...(tombstones.crypto || [])]) {
+  try {
+   await deleteRemoteRow(cfg, 'crypto', id);
+   clearTombstone('crypto', id);
+  } catch (_) {}
+ }
+
+ for (const id of [...(tombstones.receipts || [])]) {
+  try {
+   await deleteRemoteRowsByReceiptId(cfg, id);
+   await deleteRemoteRow(cfg, 'receipts', id);
+   clearTombstone('receipts', id);
+  } catch (_) {}
+ }
+
+ for (const id of [...(tombstones.journal || [])]) {
+  try {
+   await deleteRemoteRow(cfg, 'journal', id);
+   clearTombstone('journal', id);
+  } catch (_) {}
+ }
 }
 
 async function syncWithSupabase() {
@@ -1057,26 +1169,23 @@ async function syncWithSupabase() {
  }
  status.textContent = 'Synkronoidaan tietoja Supabasen kanssa...';
  try {
-  const localReceipts = await getAll('receipts');
-  const localCrypto = await getAll('crypto');
-  const localJournal = await getAll('journal');
+  await flushTombstonesToSupabase(cfg);
+
+  const localReceipts = (await getAll('receipts')).filter(r => !isTombstoned('receipts', r.id));
+  const localCrypto = (await getAll('crypto')).filter(c => !isTombstoned('crypto', c.id));
+  const localJournal = (await getAll('journal')).filter(j => !isTombstoned('journal', j.id));
 
   for (const r of localReceipts) {
    await syncReceiptToSupabase(r);
   }
-  const preDeletedSet = new Set(getDeletedCryptoIds().map(String));
   for (const c of localCrypto) {
-   if (preDeletedSet.has(String(c.id))) {
-    await deleteRecord('crypto', c.id);
-    continue;
-   }
    await upsertTableRow(cfg, 'crypto', c);
   }
   for (const j of localJournal) {
    await upsertTableRow(cfg, 'journal', j);
   }
 
-  const remoteReceipts = await fetchTableRows(cfg, 'receipts');
+  const remoteReceipts = (await fetchTableRows(cfg, 'receipts')).filter(r => !isTombstoned('receipts', r.id));
   const localReceiptMap = new Map(localReceipts.map(x => [x.id, x]));
 
   for (const rr of remoteReceipts) {
@@ -1091,22 +1200,12 @@ async function syncWithSupabase() {
    });
   }
 
-  const deletedCryptoSet = new Set(getDeletedCryptoIds().map(String));
-  const remoteCrypto = await fetchTableRows(cfg, 'crypto');
+  const remoteCrypto = (await fetchTableRows(cfg, 'crypto')).filter(c => !isTombstoned('crypto', c.id));
   for (const rc of remoteCrypto) {
-   if (deletedCryptoSet.has(String(rc.id))) {
-    try {
-     await fetch(cfg.url + '/rest/v1/crypto?id=eq.' + encodeURIComponent(rc.id), {
-      method: 'DELETE',
-      headers: sbHeaders(cfg)
-     });
-    } catch (_) {}
-    continue;
-   }
    await put('crypto', rc);
   }
 
-  const remoteJournal = await fetchTableRows(cfg, 'journal');
+  const remoteJournal = (await fetchTableRows(cfg, 'journal')).filter(j => !isTombstoned('journal', j.id));
   for (const rj of remoteJournal) {
    await put('journal', rj);
   }
@@ -1250,17 +1349,32 @@ async function saveReceipt() {
 }
 
 async function removeReceipt(id) {
- if (!confirm('Poistetaanko tosite pysyvästi?')) return;
+ if (!confirm('Poistetaanko tosite ja siihen liittyvät kirjanpitoviennit pysyvästi?')) return;
 
  try {
+  addTombstone('receipts', id);
   await deleteRecord('receipts', id);
+
+  // Poista myös kuitin kirjanpitoviennit (sekä ID:llä että receiptId-viitteellä)
+  const journalItems = await getAll('journal');
+  for (const j of journalItems) {
+   if (j.receiptId === id || j.id === 'draft_' + id) {
+    addTombstone('journal', j.id);
+    await deleteRecord('journal', j.id);
+   }
+  }
+
   const cfg = getSupabaseConfig();
   if (cfg.configured) {
-   await fetch(cfg.url + '/rest/v1/receipts?id=eq.' + encodeURIComponent(id), {
-    method: 'DELETE',
-    headers: sbHeaders(cfg)
-   });
+   try {
+    await deleteRemoteRowsByReceiptId(cfg, id);
+    await deleteRemoteRow(cfg, 'receipts', id);
+    clearTombstone('receipts', id);
+   } catch (cloudErr) {
+    console.warn('Supabase-poisto jonossa:', cloudErr.message);
+   }
   }
+
   await refresh();
  } catch (e) {
   alert('Poistaminen epäonnistui: ' + e.message);
@@ -1371,66 +1485,30 @@ function updateCryptoSelectionUI() {
  }
 }
 
-function getDeletedCryptoIds() {
- try {
-  const raw = localStorage.getItem('deletedCryptoIds_v1');
-  const arr = JSON.parse(raw || '[]');
-  return Array.isArray(arr) ? arr : [];
- } catch (_) {
-  return [];
- }
-}
-
-function addDeletedCryptoIds(ids) {
- const set = new Set(getDeletedCryptoIds());
- (ids || []).forEach(id => {
-  if (id !== undefined && id !== null && String(id) !== '') {
-   set.add(String(id));
-  }
- });
- try {
-  localStorage.setItem('deletedCryptoIds_v1', JSON.stringify(Array.from(set)));
- } catch (_) {}
-}
-
-function clearDeletedCryptoIds() {
- try {
-  localStorage.removeItem('deletedCryptoIds_v1');
- } catch (_) {}
-}
-
 async function deleteCryptoIds(ids) {
  const cfg = getSupabaseConfig();
- let sbFailed = false;
- const cleanIds = (ids || []).map(x => String(x)).filter(Boolean);
- addDeletedCryptoIds(cleanIds);
+ let deletedCount = 0;
 
- for (const id of cleanIds) {
-  await deleteRecord('crypto', id);
+ for (const id of ids) {
+  if (!id) continue;
+  addTombstone('crypto', id);
+  try {
+   await deleteRecord('crypto', id);
+   deletedCount++;
+  } catch (localErr) {
+   console.warn('Paikallinen kryptopoisto epäonnistui ID:', id, localErr);
+  }
+
   if (cfg.configured) {
    try {
-    const res = await fetch(cfg.url + '/rest/v1/crypto?id=eq.' + encodeURIComponent(id), {
-     method: 'DELETE',
-     headers: sbHeaders(cfg, { 'Prefer': 'return=representation' })
-    });
-    if (!res.ok) {
-     sbFailed = true;
-    } else {
-     const deletedRows = await res.json().catch(() => []);
-     // Jos Supabase-taulussa id on numeerinen tai string, varmistetaan ettei rivi jäänyt
-     if (Array.isArray(deletedRows) && deletedRows.length === 0) {
-      await fetch(cfg.url + '/rest/v1/crypto?id=eq.' + Number(id), {
-       method: 'DELETE',
-       headers: sbHeaders(cfg)
-      }).catch(() => {});
-     }
-    }
+    await deleteRemoteRow(cfg, 'crypto', id);
+    clearTombstone('crypto', id);
    } catch (_) {
-    sbFailed = true;
+    // Jätetään tombstone talteen, jotta seuraava synkronointi poistaa pilvestä
    }
   }
  }
- return { sbFailed };
+ return deletedCount;
 }
 
 async function removeSelectedCrypto() {
@@ -1445,13 +1523,14 @@ async function removeSelectedCrypto() {
 
  if (!confirm(`Poistetaanko ${checkedIds.length} valittua kryptotapahtumaa?`)) return;
 
- const res = await deleteCryptoIds(checkedIds);
- await refresh();
- if (res && res.sbFailed) {
-  alert(`Poistettiin paikallisesti ${checkedIds.length} kryptotapahtumaa (Supabase-poisto estyi tai vaatii oikeudet).`);
- } else {
-  alert(`Poistettiin ${checkedIds.length} kryptotapahtumaa.`);
+ const count = await deleteCryptoIds(checkedIds);
+ const selAll = document.getElementById('selectAllCrypto');
+ if (selAll) {
+  selAll.checked = false;
+  selAll.indeterminate = false;
  }
+ await refresh();
+ alert(`Poistettiin ${count} kryptotapahtumaa.`);
 }
 
 async function removeAllCrypto() {
@@ -1463,20 +1542,20 @@ async function removeAllCrypto() {
 
  if (!confirm(`Poistetaanko KAIKKI (${all.length} kpl) kryptotapahtumat?`)) return;
 
- const ids = all.map(x => x.id).filter(x => x !== undefined && x !== null);
- addDeletedCryptoIds(ids);
- const res = await deleteCryptoIds(ids);
- await clearStore('crypto');
- await refresh();
- if (res && res.sbFailed) {
-  alert(`Poistettiin paikallisesti ${ids.length} kryptotapahtumaa. Huom: Supabase-pilvestä poisto estyi tai epäonnistui, joten poistetut rivit pidetään piilossa paikallisesti.`);
- } else {
-  alert(`Poistettiin kaikki ${ids.length} kryptotapahtumaa.`);
+ const ids = all.map(x => x.id).filter(Boolean);
+ const count = await deleteCryptoIds(ids);
+ const selAll = document.getElementById('selectAllCrypto');
+ if (selAll) {
+  selAll.checked = false;
+  selAll.indeterminate = false;
  }
+ await refresh();
+ alert(`Poistettiin kaikki ${count} kryptotapahtumaa.`);
 }
 
 async function removeCrypto(id) {
  if (!confirm('Poistetaanko kryptotapahtuma?')) return;
+
  await deleteCryptoIds([id]);
  await refresh();
 }
@@ -1595,7 +1674,7 @@ function parseRowsToCryptoRecords(rows, defaultExchange) {
  const idxExchange = findCol(['exchange', 'pörssi', 'market', 'platform']);
  const idxType = findCol(['type', 'side', 'tyyppi', 'action', 'toiminto', 'kauppa']);
  const idxAsset = findCol(['pair', 'symbol', 'asset', 'coin', 'currency', 'valuutta', 'base']);
- const idxQty = findCol(['quantity', 'qty', 'määrä', 'executed', 'size', 'volume', 'amount']);
+ const idxQty = findCol(['quantity', 'qty', 'amount', 'määrä', 'executed', 'size', 'volume']);
  const idxValue = findCol(['eur', 'euro', 'euroarvo', 'value', 'total', 'quote', 'summa', 'proceeds']);
  const idxPnl = findCol(['closing pnl', 'pnl', 'realized', 'profit', 'voitto', 'tappio']);
  const idxFee = findCol(['fee', 'kulu', 'commission', 'palkkio']);
@@ -1612,11 +1691,10 @@ function parseRowsToCryptoRecords(rows, defaultExchange) {
   const pair = (pairRaw || 'BTC').toUpperCase();
   const asset = extractBaseCoin(pair);
   const rawQty = idxQty >= 0 ? parseNumberLoose(cols[idxQty]) : 0;
-  const isDateLike = (val) => /^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}/.test(String(val || '').trim()) || /^\d{1,2}[./]\d{1,2}[./]\d{2,4}/.test(String(val || '').trim());
-  const qty = (idxQty >= 0 && isDateLike(cols[idxQty])) ? 0 : Math.abs(rawQty);
-  const eurVal = (idxValue >= 0 && isDateLike(cols[idxValue])) ? 0 : Math.abs(idxValue >= 0 ? parseNumberLoose(cols[idxValue]) : 0);
-  const fee = (idxFee >= 0 && isDateLike(cols[idxFee])) ? 0 : Math.abs(idxFee >= 0 ? parseNumberLoose(cols[idxFee]) : 0);
-  const closingPnl = (idxPnl >= 0 && isDateLike(cols[idxPnl])) ? 0 : (idxPnl >= 0 ? parseNumberLoose(cols[idxPnl]) : 0);
+  const qty = Math.abs(rawQty);
+  const eurVal = Math.abs(idxValue >= 0 ? parseNumberLoose(cols[idxValue]) : 0);
+  const fee = Math.abs(idxFee >= 0 ? parseNumberLoose(cols[idxFee]) : 0);
+  const closingPnl = idxPnl >= 0 ? parseNumberLoose(cols[idxPnl]) : 0;
 
   if (!qty && !eurVal && !fee && !closingPnl) continue;
 
@@ -1826,22 +1904,15 @@ async function importCryptoCSV() {
  }
 }
 
-function isSpotTxType(typeStr = '') {
- const t = String(typeStr || '').toLowerCase();
- if (t.includes('future') || t.includes('perpetual') || t.includes('perp') || t.includes('swap') || t.includes('funding')) {
-  return false;
- }
- return t.includes('spot') || t.includes('osto') || t.includes('myynti') || t.includes('buy') || t.includes('sell');
-}
-
 function calculateCryptoFifo(cryptos) {
- const deletedSet = new Set(getDeletedCryptoIds().map(String));
- const filtered = (cryptos || []).filter(x => !deletedSet.has(String(x.id)));
- const list = [...filtered].sort((a, b) =>
+ const list = [...(cryptos || [])].sort((a, b) =>
   `${a.date || ''} ${a.time || ''}`.localeCompare(`${b.date || ''} ${b.time || ''}`)
  );
 
- const lotsByAsset = new Map();
+ // FIFO-jonot eriteltyinä spot- ja futures-puolelle
+ const spotLotsByAsset = new Map();
+ const futuresLotsByAsset = new Map();
+
  const coinStatsMap = new Map();
  const pairStatsMap = new Map();
 
@@ -1849,16 +1920,8 @@ function calculateCryptoFifo(cryptos) {
  let realizedLosses = 0;
  let grossPnl = 0;
  let totalFees = 0;
-
- let spotVolume = 0;
- let spotFees = 0;
- let spotCount = 0;
- let spotGrossPnl = 0;
- let spotNetPnl = 0;
-
- let futuresVolume = 0;
- let futuresFees = 0;
- let futuresCount = 0;
+ let spotFeesTotal = 0;
+ let futuresFeesTotal = 0;
 
  function getCoinStat(coin) {
   if (!coinStatsMap.has(coin)) {
@@ -1871,7 +1934,8 @@ function calculateCryptoFifo(cryptos) {
     grossPnl: 0,
     fees: 0,
     netAfterFees: 0,
-    pairs: new Set()
+    pairs: new Set(),
+    missingLotsCount: 0
    });
   }
   return coinStatsMap.get(coin);
@@ -1900,23 +1964,21 @@ function calculateCryptoFifo(cryptos) {
   const coin = extractBaseCoin(tx.asset || tx.pair || 'BTC');
   const pair = String(tx.pair || tx.asset || coin).toUpperCase();
   const type = String(tx.type || '').toLowerCase();
-  const isSpot = isSpotTxType(type);
+  const isFutures = type.includes('future') || type.includes('perpetual') || type.includes('perp') || type.includes('swap');
+  const isSpot = !isFutures && (type.includes('spot') || (!type.includes('funding') && !type.includes('siirto') && !type.includes('transfer')));
+
   const qty = Math.abs(Number(tx.quantity || 0));
   const eurVal = Math.abs(Number(tx.amount || 0));
   const fee = Math.abs(Number(tx.fee || 0));
-  const hasExplicitClose = tx.isClose === true || type.includes('sulkeminen') || type.includes('close');
+  const hasCloseKeyword = type.includes('myynti') || type.includes('sulkeminen') || type.includes('sell') || type.includes('close');
+  const hasOpenKeyword = type.includes('osto') || type.includes('avaus') || type.includes('buy') || type.includes('open');
   const explicitPnl = Number(tx.closingPnl);
 
   totalFees += fee;
-
-  if (isSpot) {
-   spotVolume += eurVal;
-   spotFees += fee;
-   spotCount += 1;
-  } else if (type.includes('future') || type.includes('perpetual') || type.includes('perp') || type.includes('swap') || type.includes('funding')) {
-   futuresVolume += eurVal;
-   futuresFees += fee;
-   futuresCount += 1;
+  if (isFutures) {
+   futuresFeesTotal += fee;
+  } else if (isSpot) {
+   spotFeesTotal += fee;
   }
 
   const cStat = getCoinStat(coin);
@@ -1930,58 +1992,47 @@ function calculateCryptoFifo(cryptos) {
   pStat.volume += eurVal;
   pStat.fees += fee;
 
-  if (!lotsByAsset.has(coin)) lotsByAsset.set(coin, []);
-  const queue = lotsByAsset.get(coin);
+  const lotsMap = isFutures ? futuresLotsByAsset : spotLotsByAsset;
+  if (!lotsMap.has(coin)) lotsMap.set(coin, []);
+  const queue = lotsMap.get(coin);
 
+  // Lasketaan rivitulos (ennen kuluja), jotta kulu vähennetään vain kerran nettotuloksessa.
+  // Jos ostossa on erillinen kulu, ostohinta ilman kulua on eurVal; jos myynnissä on tuotto eurVal,
+  // hankintameno on FIFO-lotin yksikköhintojen summa.
   let rowPnl = 0;
 
-  if (isSpot) {
-   // SPOT FIFO -laskenta: ostot kerryttävät FIFO-jonoa, myynnit purkavat FIFO:n mukaan
-   if (type.includes('osto') || type.includes('buy') || (type.includes('spot') && !type.includes('myynti') && !type.includes('sell') && qty > 0 && !hasExplicitClose)) {
-    if (qty > 0) {
-     const costBasis = eurVal + fee;
-     queue.push({ qty, unitCost: costBasis / qty });
-    }
-   } else if (type.includes('myynti') || type.includes('sell') || hasExplicitClose) {
-    let rem = qty;
-    let allocatedCost = 0;
-    while (rem > 0 && queue.length > 0) {
-     const lot = queue[0];
-     const take = Math.min(rem, lot.qty);
-     allocatedCost += take * lot.unitCost;
-     lot.qty -= take;
-     rem -= take;
-     if (lot.qty <= 1e-12) queue.shift();
-    }
-    const netProceeds = eurVal > 0 ? Math.max(0, eurVal - fee) : 0;
-    if (allocatedCost > 0 || eurVal > 0) {
-     rowPnl = netProceeds - allocatedCost;
-    } else if (Number.isFinite(explicitPnl) && explicitPnl !== 0) {
-     rowPnl = explicitPnl;
-    }
+  if (hasCloseKeyword && Number.isFinite(explicitPnl) && Math.abs(explicitPnl) > 0) {
+   rowPnl = explicitPnl;
+  } else if (hasOpenKeyword) {
+   if (qty > 0 && eurVal > 0) {
+    queue.push({ qty, unitCost: eurVal / qty });
    }
-  } else {
-   // Futures / Perpetual / muu
-   if (hasExplicitClose && Number.isFinite(explicitPnl)) {
+  } else if (hasCloseKeyword) {
+   let rem = qty;
+   let allocatedCost = 0;
+   let matchedQty = 0;
+
+   while (rem > 0 && queue.length > 0) {
+    const lot = queue[0];
+    const take = Math.min(rem, lot.qty);
+    allocatedCost += take * lot.unitCost;
+    matchedQty += take;
+    lot.qty -= take;
+    rem -= take;
+    if (lot.qty <= 1e-12) queue.shift();
+   }
+
+   if (rem > 1e-9) {
+    cStat.missingLotsCount += 1;
+   }
+
+   // Jos koko myyntimäärälle ei löydy ostolotteja, suhteutetaan tuotto vain täsmänneeseen osaan,
+   // jottei puuttuva hankintahinta vääristä tulosta täysin virheelliseksi.
+   if (matchedQty > 0 && qty > 0) {
+    const matchedProceeds = eurVal * (matchedQty / qty);
+    rowPnl = matchedProceeds - allocatedCost;
+   } else if (queue.length === 0 && Number.isFinite(explicitPnl)) {
     rowPnl = explicitPnl;
-   } else if (type.includes('osto') || type.includes('avaus') || type.includes('buy') || type.includes('open')) {
-    if (qty > 0) {
-     const costBasis = eurVal + fee;
-     queue.push({ qty, unitCost: costBasis / qty });
-    }
-   } else if (type.includes('myynti') || type.includes('sulkeminen') || type.includes('sell') || type.includes('close')) {
-    let rem = qty;
-    let allocatedCost = 0;
-    while (rem > 0 && queue.length > 0) {
-     const lot = queue[0];
-     const take = Math.min(rem, lot.qty);
-     allocatedCost += take * lot.unitCost;
-     lot.qty -= take;
-     rem -= take;
-     if (lot.qty <= 1e-12) queue.shift();
-    }
-    const netProceeds = Math.max(0, eurVal - fee);
-    rowPnl = netProceeds - allocatedCost;
    }
   }
 
@@ -2000,13 +2051,7 @@ function calculateCryptoFifo(cryptos) {
   grossPnl += rowPnl;
   cStat.grossPnl += rowPnl;
   pStat.grossPnl += rowPnl;
-
-  if (isSpot) {
-   spotGrossPnl += rowPnl;
-  }
  });
-
- spotNetPnl = spotGrossPnl - spotFees;
 
  coinStatsMap.forEach(c => {
   c.netAfterFees = c.grossPnl - c.fees;
@@ -2025,19 +2070,9 @@ function calculateCryptoFifo(cryptos) {
   realizedLosses,
   grossPnl,
   totalFees,
+  spotFeesTotal,
+  futuresFeesTotal,
   netPnlAfterFees,
-  spot: {
-   volume: spotVolume,
-   fees: spotFees,
-   count: spotCount,
-   grossPnl: spotGrossPnl,
-   netPnl: spotNetPnl
-  },
-  futures: {
-   volume: futuresVolume,
-   fees: futuresFees,
-   count: futuresCount
-  },
   byCoin,
   byPair
  };
@@ -2380,7 +2415,6 @@ async function processReceipts() {
    await put('receipts', r);
    try { await syncReceiptToSupabase(r); } catch (_) {}
 
-   // Luodaan tai päivitetään kirjanpitoon luonnosvienti (draft) tarkistettavaksi
    const existingJournal = await getAll('journal');
    const existingDraft = existingJournal.find(j => j.receiptId === r.id);
    const itemsForJournal = buildItemsFromResult(recognized, entryType);
@@ -2461,16 +2495,19 @@ async function processReceipts() {
 // ==========================================
 
 function ensureJournalDrafts(receipts, journal) {
- const byReceiptId = new Map(journal.filter(j => j.receiptId).map(j => [j.receiptId, j]));
- const combined = [...journal];
+ const activeReceipts = (receipts || []).filter(r => r && !isTombstoned('receipts', r.id));
+ const activeJournal = (journal || []).filter(j => j && !isTombstoned('journal', j.id));
+ const byReceiptId = new Map(activeJournal.filter(j => j.receiptId).map(j => [j.receiptId, j]));
+ const combined = [...activeJournal];
 
- receipts.forEach(r => {
+ activeReceipts.forEach(r => {
   if (r.status === 'done' || r.status === 'approved' || r.result) {
-   if (!byReceiptId.has(r.id)) {
+   const draftId = 'draft_' + r.id;
+   if (!byReceiptId.has(r.id) && !isTombstoned('journal', draftId)) {
     const entryType = r.entryType === 'income' ? 'income' : 'expense';
     const items = buildItemsFromResult(r.result, entryType);
     combined.push({
-     id: 'draft_' + r.id,
+     id: draftId,
      receiptId: r.id,
      entryType,
      date: r.result?.date || (r.created || '').slice(0, 10),
@@ -2664,16 +2701,36 @@ async function approveReceipt(receiptId) {
 
 async function removeJournalEntry(journalId) {
  if (!confirm('Poistetaanko tämä kirjanpitovienti?')) return;
- await deleteRecord('journal', journalId);
+
+ const journal = await getAll('journal');
+ const receipts = await getAll('receipts');
+ const all = ensureJournalDrafts(receipts, journal);
+ const target = all.find(x => x.id === journalId);
+
+ addTombstone('journal', journalId);
+ if (!journalId.startsWith('draft_')) {
+  await deleteRecord('journal', journalId);
+ }
+
  const cfg = getSupabaseConfig();
- if (cfg.configured) {
+ if (cfg.configured && !journalId.startsWith('draft_')) {
   try {
-   await fetch(cfg.url + '/rest/v1/journal?id=eq.' + encodeURIComponent(journalId), {
-    method: 'DELETE',
-    headers: sbHeaders(cfg)
-   });
+   await deleteRemoteRow(cfg, 'journal', journalId);
+   clearTombstone('journal', journalId);
   } catch (_) {}
  }
+
+ // Jos kyseessä oli kuittiin liittyvä vienti, palautetaan kuitin hyväksyntätila luonnokseksi
+ if (target?.receiptId) {
+  const rec = receipts.find(r => r.id === target.receiptId);
+  if (rec) {
+   rec.approved = false;
+   if (rec.status === 'approved') rec.status = 'done';
+   await put('receipts', rec);
+   try { await syncReceiptToSupabase(rec); } catch (_) {}
+  }
+ }
+
  await refresh();
 }
 
@@ -2776,8 +2833,8 @@ function calculateAccountingSummary(receipts, journal, cryptos) {
   });
  });
 
- const cryptoList = cryptos || [];
- const cryptoFees = cryptoList.reduce((s, x) => s + Number(x.fee || 0), 0);
+ const cryptoList = (cryptos || []).filter(c => c && !isTombstoned('crypto', c.id));
+ const cryptoFees = cryptoList.reduce((s, x) => s + Math.abs(Number(x.fee || 0)), 0);
  const cryptoVolume = cryptoList.reduce((s, x) => s + Math.abs(Number(x.amount || 0)), 0);
  let cryptoIncome = 0;
  let cryptoExpense = cryptoFees;
@@ -2785,26 +2842,47 @@ function calculateAccountingSummary(receipts, journal, cryptos) {
  cryptoList.forEach(x => {
   const t = String(x.type || '').toLowerCase();
   const val = Math.abs(Number(x.amount || 0));
-  if (t.includes('myynti') || t.includes('sulkeminen') || t.includes('tuotto') || t.includes('tulo')) {
+  if (t.includes('myynti') || t.includes('sulkeminen') || t.includes('tuotto') || t.includes('tulo') || t.includes('sell') || t.includes('close')) {
    cryptoIncome += val;
-  } else if (t.includes('osto') || t.includes('avaus') || t.includes('funding') || t.includes('kulu')) {
+  } else if (t.includes('osto') || t.includes('avaus') || t.includes('funding') || t.includes('kulu') || t.includes('buy') || t.includes('open')) {
    cryptoExpense += val;
   }
  });
 
- const cryptoFifo = calculateCryptoFifo(cryptoList);
+ let spotVolume = 0;
+ let spotFees = 0;
+ let spotCount = 0;
+ let futuresVolume = 0;
+ let futuresFees = 0;
+ let futuresCount = 0;
+
+ cryptoList.forEach(x => {
+  const t = String(x.type || '').toLowerCase();
+  const val = Math.abs(Number(x.amount || 0));
+  const f = Math.abs(Number(x.fee || 0));
+  if (t.includes('future') || t.includes('perpetual') || t.includes('perp') || t.includes('swap') || t.includes('funding')) {
+   futuresVolume += val;
+   futuresFees += f;
+   futuresCount += 1;
+  } else if (t.includes('spot') || t.includes('osto') || t.includes('myynti') || t.includes('buy') || t.includes('sell')) {
+   spotVolume += val;
+   spotFees += f;
+   spotCount += 1;
+  }
+ });
 
  const cryptoBreakdown = {
-  spotVolume: cryptoFifo.spot.volume,
-  spotFees: cryptoFifo.spot.fees,
-  spotCount: cryptoFifo.spot.count,
-  spotGrossPnl: cryptoFifo.spot.grossPnl,
-  spotNetPnl: cryptoFifo.spot.netPnl,
-  futuresVolume: cryptoFifo.futures.volume,
-  futuresFees: cryptoFifo.futures.fees,
-  futuresCount: cryptoFifo.futures.count
+  spotVolume,
+  spotFees,
+  spotCount,
+  futuresVolume,
+  futuresFees,
+  futuresCount
  };
- const operatingResult = incomeNet - expenseNetResult - cryptoFees + cryptoFifo.netPnlAfterFees;
+
+ const cryptoFifo = calculateCryptoFifo(cryptoList);
+ // cryptoFifo.grossPnl on toteutunut myynti-/sulkemistulos ennen kuluja, ja cryptoFees vähennetään kerran.
+ const operatingResult = incomeNet - expenseNetResult + cryptoFifo.grossPnl - cryptoFees;
  const vatBalance = outputVat - deductibleInputVat;
 
  return {
@@ -2834,10 +2912,9 @@ function calculateAccountingSummary(receipts, journal, cryptos) {
 async function refresh() {
  if (!db) return;
 
- const deletedCryptoFilter = new Set(getDeletedCryptoIds().map(String));
- const receipts = await getAll('receipts');
- const cryptos = (await getAll('crypto')).filter(x => !deletedCryptoFilter.has(String(x.id)));
- const journal = await getAll('journal');
+ const receipts = (await getAll('receipts')).filter(r => r && !isTombstoned('receipts', r.id));
+ const cryptos = (await getAll('crypto')).filter(c => c && !isTombstoned('crypto', c.id));
+ const journal = (await getAll('journal')).filter(j => j && !isTombstoned('journal', j.id));
  const cfg = getSupabaseConfig();
 
  const sum = calculateAccountingSummary(receipts, journal, cryptos);
@@ -2939,15 +3016,8 @@ async function refresh() {
  }
  const sVolEl = document.getElementById('cryptoSpotVolume');
  const sMetaEl = document.getElementById('cryptoSpotMeta');
- const spotNetVal = sum.cryptoBreakdown?.spotNetPnl || 0;
- const sSpotNet = formatSignedCryptoMoney(spotNetVal);
- if (sVolEl) {
-  sVolEl.textContent = sSpotNet.text;
-  sVolEl.className = 'big ' + sSpotNet.cls;
- }
- if (sMetaEl) {
-  sMetaEl.textContent = `${sum.cryptoBreakdown?.spotCount || 0} kauppaa · Volyymi: ${money(sum.cryptoBreakdown?.spotVolume || 0)} · Kulut: ${money(sum.cryptoBreakdown?.spotFees || 0)}`;
- }
+ if (sVolEl) sVolEl.textContent = money(sum.cryptoBreakdown?.spotVolume || 0);
+ if (sMetaEl) sMetaEl.textContent = `${sum.cryptoBreakdown?.spotCount || 0} kauppaa · Kulut: ${money(sum.cryptoBreakdown?.spotFees || 0)}`;
  const fVolEl = document.getElementById('cryptoFuturesVolume');
  const fMetaEl = document.getElementById('cryptoFuturesMeta');
  if (fVolEl) fVolEl.textContent = money(sum.cryptoBreakdown?.futuresVolume || 0);
@@ -2961,6 +3031,9 @@ async function refresh() {
     ${coins.map(b => {
      const sGross = formatSignedCryptoMoney(b.grossPnl);
      const sNet = formatSignedCryptoMoney(b.netAfterFees);
+     const missWarn = b.missingLotsCount > 0
+      ? `<br><span class="status wait">Puuttuvia FIFO-ostoja: ${b.missingLotsCount} myynnissä</span>`
+      : '';
      return `
       <div class="summary-box">
        <div style="display:flex;justify-content:space-between;align-items:center">
@@ -2971,7 +3044,7 @@ async function refresh() {
        <div class="muted">
         Tulos (ennen kuluja): <span class="${sGross.cls}">${esc(sGross.text)}</span><br>
         Voitot: <span class="pos">+${money(b.wins)}</span> · Tappiot: <span class="neg">-${money(Math.abs(b.losses))}</span><br>
-        Kulut: -${money(b.fees)} · Parit: ${esc((b.pairList || []).join(', ') || b.coin)}
+        Kulut: -${money(b.fees)} · Parit: ${esc((b.pairList || []).join(', ') || b.coin)}${missWarn}
        </div>
       </div>
      `;
@@ -3006,7 +3079,6 @@ async function refresh() {
   `;
   }).join('');
 
- // Kirjanpitoviennit muokattavana näkymänä
  document.getElementById('accountingRows').innerHTML =
   sum.entries.slice().reverse().map(entry => {
    const t = computeEntryTotals(entry);
@@ -3091,7 +3163,6 @@ async function refresh() {
    `;
   }).join('') || 'Ei kirjauksia. Lisää kuitti tai lasku ja käsittele se Ollama AI -välilehdellä.';
 
- // Tulosraportti Raportit-välilehdelle
  const resultDiff = sum.operatingResult;
  document.getElementById('plSummary').innerHTML = `
   <div class="grid">
@@ -3113,7 +3184,6 @@ async function refresh() {
   </div>
  `;
 
- // ALV-erittely Raportit-välilehdelle
  const vatRowsHtml = Object.values(sum.vatByRate)
   .filter(v => v.salesGross > 0 || v.purchaseGross > 0 || VAT_RATES.includes(v.rate))
   .map(v => `
@@ -3153,7 +3223,6 @@ async function refresh() {
   </div>
  `;
 
- // Kulut ja tulot luokittain
  const catEntries = Object.values(sum.byCategory);
  document.getElementById('categoryReport').innerHTML =
   catEntries.length ? `
@@ -3356,6 +3425,9 @@ async function restoreJSON() {
    };
   });
 
+  tombstones = { receipts: [], crypto: [], journal: [] };
+  saveTombstones();
+
   await clearStore('receipts');
   await clearStore('crypto');
   await clearStore('settings');
@@ -3512,6 +3584,9 @@ async function restoreAll() {
    }
    restored.push({ ...r, entryType: r.entryType || 'expense', blob });
   }
+
+  tombstones = { receipts: [], crypto: [], journal: [] };
+  saveTombstones();
 
   await clearStore('receipts');
   await clearStore('crypto');
