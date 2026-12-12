@@ -1254,7 +1254,24 @@ async function removeReceipt(id) {
 
 async function showReceipt(id) {
  const all = await getAll('receipts');
- const x = all.find(r => r.id === id);// ==========================================
+ const x = all.find(r => r.id === id);
+ if (!x) {
+  alert('Tositetta ei löytynyt.');
+  return;
+ }
+ const info = [
+  'Tiedosto: ' + (x.filename || '-'),
+  'Tyyppi: ' + (x.entryType === 'income' ? 'Myyntilasku / Tulo (+)' : 'Ostokuitti / Meno (-)'),
+  'Tila: ' + (x.status || '-'),
+  'Päivä: ' + (x.result?.date || (x.created || '').slice(0, 10)),
+  'Osapuoli / Myyjä: ' + (x.result?.merchant || '-'),
+  'Loppusumma: ' + money(x.result?.total || 0),
+  'Lisätiedot: ' + (x.note || '-')
+ ].join('\n');
+ alert(info);
+}
+
+// ==========================================
 // KRYPTOTAPAHTUMAT (KORJATTU LASKENTA, PAREITTAIN ERITTELY & POISTOT)
 // ==========================================
 
