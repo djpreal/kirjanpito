@@ -58,13 +58,13 @@ footer{text-align:center;padding:25px;color:#77847d;font-size:12px}
 </header>
 
 <nav>
-<button onclick="page('home')">Etusivu</button>
-<button onclick="page('receipts')">Kuitit</button>
-<button onclick="page('crypto')">Kryptot</button>
-<button onclick="page('ollama')">Ollama AI</button>
-<button onclick="page('accounting')">Kirjanpito</button>
-<button onclick="page('reports')">Raportit</button>
-<button onclick="page('backup')">Varmuuskopio</button>
+<button type="button" data-page="home">Etusivu</button>
+<button type="button" data-page="receipts">Kuitit</button>
+<button type="button" data-page="crypto">Kryptot</button>
+<button type="button" data-page="ollama">Ollama AI</button>
+<button type="button" data-page="accounting">Kirjanpito</button>
+<button type="button" data-page="reports">Raportit</button>
+<button type="button" data-page="backup">Varmuuskopio</button>
 </nav>
 
 <main>
@@ -134,8 +134,7 @@ capture="environment"
 hidden
 >
 
-<button class="camera-button"
-onclick="document.getElementById('cameraInput').click()">
+<button type="button" class="camera-button" id="openCameraBtn">
 📷 OTA KUVA KUITISTA
 </button>
 
@@ -156,8 +155,7 @@ accept="image/*,.pdf"
 hidden
 >
 
-<button class="gallery-button"
-onclick="document.getElementById('galleryInput').click()">
+<button type="button" class="gallery-button" id="openGalleryBtn">
 🖼️ VALITSE KUVA PUHELIMESTA
 </button>
 
@@ -174,11 +172,11 @@ Ei vielä valittua kuittia.
 placeholder="Esim. yrityksen polttoaineosto">
 
 <div class="actions">
-<button onclick="saveReceipt()">
+<button type="button" id="saveReceiptBtn">
 TALLENNA KUITTI
 </button>
 
-<button class="secondary" onclick="clearReceiptSelection()">
+<button type="button" class="secondary" id="clearReceiptBtn">
 Tyhjennä valinta
 </button>
 </div>
@@ -239,7 +237,7 @@ Kuva pakataan automaattisesti, tallennetaan selaimen paikalliseen tietokantaan j
 <label>Päivämäärä</label>
 <input id="cryptoDate" type="date">
 
-<button onclick="saveCrypto()">Tallenna tapahtuma</button>
+<button type="button" id="saveCryptoBtn">Tallenna tapahtuma</button>
 </div>
 
 <div class="card">
@@ -278,9 +276,9 @@ Kuva pakataan automaattisesti, tallennetaan selaimen paikalliseen tietokantaan j
 <input id="supabaseKey" placeholder="sb_publishable_...">
 
 <div class="actions">
-<button onclick="saveSupabaseConfig()">Tallenna Supabase-asetukset</button>
-<button class="secondary" onclick="testSupabase()">Testaa Supabase</button>
-<button class="secondary" onclick="syncWithSupabase()">Synkronoi nyt</button>
+<button type="button" id="saveSupabaseBtn">Tallenna Supabase-asetukset</button>
+<button type="button" class="secondary" id="testSupabaseBtn">Testaa Supabase</button>
+<button type="button" class="secondary" id="syncSupabaseBtn">Synkronoi nyt</button>
 </div>
 <p id="supabaseStatus" class="muted">Ei testattu.</p>
 </div>
@@ -297,17 +295,17 @@ Kuva pakataan automaattisesti, tallennetaan selaimen paikalliseen tietokantaan j
 <label>Tekstin käsittelymalli</label>
 <input id="textModel" value="qwen3:8b">
 
-<button onclick="testOllama()">Testaa yhteys</button>
+<button type="button" id="testOllamaBtn">Testaa yhteys</button>
 <p id="ollamaStatus" class="muted">Ei testattu.</p>
 </div>
 
 <div class="card">
 <h3>Käsittele kuitit</h3>
 <div class="actions">
-<button onclick="processReceipts()">
+<button type="button" id="processReceiptsBtn">
 Käsittele odottavat ja virheelliset kuitit
 </button>
-<button class="secondary" onclick="requeueErrorReceipts()">
+<button type="button" class="secondary" id="requeueErrorBtn">
 Palauta virheelliset odottaviksi
 </button>
 </div>
@@ -351,8 +349,8 @@ Tarkista ja hyväksy kirjaukset ennen varsinaista kirjanpitoa.
 </div>
 
 <div class="actions">
-<button onclick="exportCSV()">Vie CSV</button>
-<button onclick="window.print()" class="secondary">Tulosta / PDF</button>
+<button type="button" id="exportCsvBtn">Vie CSV</button>
+<button type="button" class="secondary" id="printReportBtn">Tulosta / PDF</button>
 </div>
 </section>
 
@@ -367,21 +365,21 @@ Tarkista ja hyväksy kirjaukset ennen varsinaista kirjanpitoa.
 Sisältää kuitit, kuvat, kryptotapahtumat,
 kirjanpitotiedot ja asetukset.
 </p>
-<button onclick="backupAll()">Lataa täydellinen ZIP</button>
-<button onclick="exportJSON()" class="secondary">Lataa JSON</button>
+<button type="button" id="backupZipBtn">Lataa täydellinen ZIP</button>
+<button type="button" class="secondary" id="exportJsonBtn">Lataa JSON</button>
 <p id="backupStatus" class="muted"></p>
 </div>
 
 <div class="card">
 <h3>Palauta ZIP</h3>
 <input type="file" id="zipFile" accept=".zip">
-<button onclick="restoreAll()">Tuo varmuuskopio</button>
+<button type="button" id="restoreZipBtn">Tuo varmuuskopio</button>
 </div>
 
 <div class="card">
 <h3>Palauta JSON</h3>
 <input type="file" id="jsonFile" accept=".json">
-<button onclick="restoreJSON()">Tuo JSON</button>
+<button type="button" id="restoreJsonBtn">Tuo JSON</button>
 </div>
 </section>
 
@@ -394,7 +392,16 @@ Yrityskirjanpito 2026 · Paikallinen + Supabase
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 
 <script>
+window.addEventListener('error', function(event) {
+ const msg = event && event.message ? event.message : 'Tuntematon virhe';
+ const statusEl = document.getElementById('dbStatus');
+ if (statusEl) {
+  statusEl.textContent = 'Sivun virhe: ' + msg;
+ }
+});
+</script>
 
+<script>
 // ==========================================
 // SUPABASE-OLETUSASETUKSET
 // ==========================================
@@ -410,72 +417,93 @@ const RECEIPTS_BUCKET = 'receipts';
 // TIETOKANTA
 // ==========================================
 
-const DB_NAME='YrityskirjanpitoDB';
-const DB_VERSION=1;
+const DB_NAME = 'YrityskirjanpitoDB';
+const DB_VERSION = 1;
 let db;
 
-function openDB(){
- return new Promise((resolve,reject)=>{
-  const request=indexedDB.open(DB_NAME,DB_VERSION);
+function openDB() {
+ return new Promise((resolve, reject) => {
+  if (!window.indexedDB) {
+   reject(new Error('Selain ei tue IndexedDB-tietokantaa.'));
+   return;
+  }
+  const request = indexedDB.open(DB_NAME, DB_VERSION);
 
-  request.onupgradeneeded=()=>{
-   const d=request.result;
+  request.onupgradeneeded = () => {
+   const d = request.result;
 
-   if(!d.objectStoreNames.contains('receipts'))
-    d.createObjectStore('receipts',{keyPath:'id'});
+   if (!d.objectStoreNames.contains('receipts'))
+    d.createObjectStore('receipts', { keyPath: 'id' });
 
-   if(!d.objectStoreNames.contains('crypto'))
-    d.createObjectStore('crypto',{keyPath:'id'});
+   if (!d.objectStoreNames.contains('crypto'))
+    d.createObjectStore('crypto', { keyPath: 'id' });
 
-   if(!d.objectStoreNames.contains('settings'))
-    d.createObjectStore('settings',{keyPath:'id'});
+   if (!d.objectStoreNames.contains('settings'))
+    d.createObjectStore('settings', { keyPath: 'id' });
 
-   if(!d.objectStoreNames.contains('journal'))
-    d.createObjectStore('journal',{keyPath:'id'});
+   if (!d.objectStoreNames.contains('journal'))
+    d.createObjectStore('journal', { keyPath: 'id' });
   };
 
-  request.onsuccess=()=>{
-   db=request.result;
+  request.onsuccess = () => {
+   db = request.result;
    resolve(db);
   };
 
-  request.onerror=()=>reject(request.error);
+  request.onerror = () => reject(request.error);
  });
 }
 
-function store(name,mode='readonly'){
- return db.transaction(name,mode).objectStore(name);
+function store(name, mode = 'readonly') {
+ if (!db) throw new Error('Tietokantaa ei ole avattu.');
+ return db.transaction(name, mode).objectStore(name);
 }
 
-function getAll(name){
- return new Promise((resolve,reject)=>{
-  const r=store(name).getAll();
-  r.onsuccess=()=>resolve(r.result);
-  r.onerror=()=>reject(r.error);
+function getAll(name) {
+ return new Promise((resolve, reject) => {
+  try {
+   const r = store(name).getAll();
+   r.onsuccess = () => resolve(r.result || []);
+   r.onerror = () => reject(r.error);
+  } catch (e) {
+   reject(e);
+  }
  });
 }
 
-function put(name,value){
- return new Promise((resolve,reject)=>{
-  const r=store(name,'readwrite').put(value);
-  r.onsuccess=()=>resolve();
-  r.onerror=()=>reject(r.error);
+function put(name, value) {
+ return new Promise((resolve, reject) => {
+  try {
+   const r = store(name, 'readwrite').put(value);
+   r.onsuccess = () => resolve();
+   r.onerror = () => reject(r.error);
+  } catch (e) {
+   reject(e);
+  }
  });
 }
 
-function deleteRecord(name,id){
- return new Promise((resolve,reject)=>{
-  const r=store(name,'readwrite').delete(id);
-  r.onsuccess=()=>resolve();
-  r.onerror=()=>reject(r.error);
+function deleteRecord(name, id) {
+ return new Promise((resolve, reject) => {
+  try {
+   const r = store(name, 'readwrite').delete(id);
+   r.onsuccess = () => resolve();
+   r.onerror = () => reject(r.error);
+  } catch (e) {
+   reject(e);
+  }
  });
 }
 
-function clearStore(name){
- return new Promise((resolve,reject)=>{
-  const r=store(name,'readwrite').clear();
-  r.onsuccess=()=>resolve();
-  r.onerror=()=>reject(r.error);
+function clearStore(name) {
+ return new Promise((resolve, reject) => {
+  try {
+   const r = store(name, 'readwrite').clear();
+   r.onsuccess = () => resolve();
+   r.onerror = () => reject(r.error);
+  } catch (e) {
+   reject(e);
+  }
  });
 }
 
@@ -483,103 +511,104 @@ function clearStore(name){
 // APUFUNKTIOT
 // ==========================================
 
-function page(id){
- document.querySelectorAll('.page').forEach(x=>x.classList.remove('active'));
- document.getElementById(id).classList.add('active');
- refresh();
+function page(id) {
+ document.querySelectorAll('.page').forEach(x => x.classList.remove('active'));
+ const target = document.getElementById(id);
+ if (target) target.classList.add('active');
+ refresh().catch(() => {});
 }
 
-function money(n){
- return Number(n||0).toLocaleString('fi-FI',{
-  minimumFractionDigits:2,
-  maximumFractionDigits:2
- })+' €';
+function money(n) {
+ return Number(n || 0).toLocaleString('fi-FI', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+ }) + ' €';
 }
 
-function esc(v){
- return String(v??'').replace(/[&<>"']/g,c=>({
-  '&':'&amp;',
-  '<':'&lt;',
-  '>':'&gt;',
-  '"':'&quot;',
-  "'":'&#39;'
+function esc(v) {
+ return String(v ?? '').replace(/[&<>"']/g, c => ({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;'
  }[c]));
 }
 
-function download(blob,name){
- const url=URL.createObjectURL(blob);
- const a=document.createElement('a');
- a.href=url;
- a.download=name;
+function download(blob, name) {
+ const url = URL.createObjectURL(blob);
+ const a = document.createElement('a');
+ a.href = url;
+ a.download = name;
  a.click();
- setTimeout(()=>URL.revokeObjectURL(url),2000);
+ setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
 // ==========================================
 // KUVAN PAKKAUS (PIENENTÄÄ KOKOA JA MUUNTAA JPEG-MUOTOON)
 // ==========================================
 
-async function loadImageSource(blob){
- if(typeof createImageBitmap==='function'){
-  try{
+async function loadImageSource(blob) {
+ if (typeof createImageBitmap === 'function') {
+  try {
    return await createImageBitmap(blob);
-  }catch(_){}
+  } catch (_) {}
  }
 
- return await new Promise((resolve,reject)=>{
-  const url=URL.createObjectURL(blob);
-  const img=new Image();
-  img.onload=()=>{
+ return await new Promise((resolve, reject) => {
+  const url = URL.createObjectURL(blob);
+  const img = new Image();
+  img.onload = () => {
    URL.revokeObjectURL(url);
    resolve(img);
   };
-  img.onerror=err=>{
+  img.onerror = err => {
    URL.revokeObjectURL(url);
-   reject(err||new Error('Kuvan lataaminen epäonnistui.'));
+   reject(err || new Error('Kuvan lataaminen epäonnistui.'));
   };
-  img.src=url;
+  img.src = url;
  });
 }
 
-async function compressImageFile(file,maxWidth=1400,quality=0.80){
- if(!file||!file.type||!file.type.startsWith('image/')){
+async function compressImageFile(file, maxWidth = 1400, quality = 0.80) {
+ if (!file || !file.type || !file.type.startsWith('image/')) {
   return file;
  }
 
- const source=await loadImageSource(file);
- const srcWidth=source.width||source.naturalWidth||maxWidth;
- const srcHeight=source.height||source.naturalHeight||maxWidth;
+ const source = await loadImageSource(file);
+ const srcWidth = source.width || source.naturalWidth || maxWidth;
+ const srcHeight = source.height || source.naturalHeight || maxWidth;
 
- const scale=srcWidth>maxWidth?(maxWidth/srcWidth):1;
- const width=Math.max(1,Math.round(srcWidth*scale));
- const height=Math.max(1,Math.round(srcHeight*scale));
+ const scale = srcWidth > maxWidth ? (maxWidth / srcWidth) : 1;
+ const width = Math.max(1, Math.round(srcWidth * scale));
+ const height = Math.max(1, Math.round(srcHeight * scale));
 
- const canvas=document.createElement('canvas');
- canvas.width=width;
- canvas.height=height;
+ const canvas = document.createElement('canvas');
+ canvas.width = width;
+ canvas.height = height;
 
- const ctx=canvas.getContext('2d');
- ctx.fillStyle='#ffffff';
- ctx.fillRect(0,0,width,height);
- ctx.drawImage(source,0,0,width,height);
+ const ctx = canvas.getContext('2d');
+ ctx.fillStyle = '#ffffff';
+ ctx.fillRect(0, 0, width, height);
+ ctx.drawImage(source, 0, 0, width, height);
 
- if(typeof source.close==='function'){
+ if (typeof source.close === 'function') {
   source.close();
  }
 
- const compressedBlob=await new Promise((resolve,reject)=>{
+ const compressedBlob = await new Promise((resolve, reject) => {
   canvas.toBlob(
-   b=>b?resolve(b):reject(new Error('Kuvan pakkaus epäonnistui.')),
+   b => b ? resolve(b) : reject(new Error('Kuvan pakkaus epäonnistui.')),
    'image/jpeg',
    quality
   );
  });
 
- const baseName=(file.name||'kuitti').replace(/\.[^.]+$/,'');
- if(compressedBlob.size<file.size||file.type!=='image/jpeg'){
-  return new File([compressedBlob],baseName+'.jpg',{
-   type:'image/jpeg',
-   lastModified:Date.now()
+ const baseName = (file.name || 'kuitti').replace(/\.[^.]+$/, '');
+ if (compressedBlob.size < file.size || file.type !== 'image/jpeg') {
+  return new File([compressedBlob], baseName + '.jpg', {
+   type: 'image/jpeg',
+   lastModified: Date.now()
   });
  }
 
@@ -590,222 +619,227 @@ async function compressImageFile(file,maxWidth=1400,quality=0.80){
 // SUPABASE-APUFUNKTIOT
 // ==========================================
 
-function normalizeSupabaseUrl(raw){
- return String(raw||'')
+function normalizeSupabaseUrl(raw) {
+ return String(raw || '')
   .trim()
-  .replace(/\/rest\/v1\/?$/i,'')
-  .replace(/\/+$/,'');
+  .replace(/\/rest\/v1\/?$/i, '')
+  .replace(/\/+$/, '');
 }
 
-function getSupabaseConfig(){
- const urlInput=document.getElementById('supabaseUrl')?.value;
- const keyInput=document.getElementById('supabaseKey')?.value;
- const url=normalizeSupabaseUrl(urlInput||DEFAULT_SUPABASE.url);
- const key=String(keyInput||DEFAULT_SUPABASE.key||'').trim();
- return {url,key,configured:Boolean(url&&key)};
+function getSupabaseConfig() {
+ const urlInput = document.getElementById('supabaseUrl')?.value;
+ const keyInput = document.getElementById('supabaseKey')?.value;
+ const url = normalizeSupabaseUrl(urlInput || DEFAULT_SUPABASE.url);
+ const key = String(keyInput || DEFAULT_SUPABASE.key || '').trim();
+ return { url, key, configured: Boolean(url && key) };
 }
 
-async function loadSupabaseConfigToUI(){
- const settings=await getAll('settings');
- const saved=settings.find(x=>x.id==='supabase');
- const url=normalizeSupabaseUrl(saved?.url||DEFAULT_SUPABASE.url);
- const key=String(saved?.key||DEFAULT_SUPABASE.key||'').trim();
- document.getElementById('supabaseUrl').value=url;
- document.getElementById('supabaseKey').value=key;
- if(url&&key){
-  document.getElementById('supabaseStatus').textContent='Supabase-asetukset ladattu ('+url+').';
+async function loadSupabaseConfigToUI() {
+ let saved = null;
+ if (db) {
+  try {
+   const settings = await getAll('settings');
+   saved = settings.find(x => x.id === 'supabase') || null;
+  } catch (_) {}
+ }
+ const url = normalizeSupabaseUrl(saved?.url || DEFAULT_SUPABASE.url);
+ const key = String(saved?.key || DEFAULT_SUPABASE.key || '').trim();
+ document.getElementById('supabaseUrl').value = url;
+ document.getElementById('supabaseKey').value = key;
+ if (url && key) {
+  document.getElementById('supabaseStatus').textContent = 'Supabase-asetukset ladattu (' + url + ').';
  }
 }
 
-async function saveSupabaseConfig(){
- const url=normalizeSupabaseUrl(document.getElementById('supabaseUrl').value);
- const key=document.getElementById('supabaseKey').value.trim();
- document.getElementById('supabaseUrl').value=url;
- if(!url||!key){
+async function saveSupabaseConfig() {
+ const url = normalizeSupabaseUrl(document.getElementById('supabaseUrl').value);
+ const key = document.getElementById('supabaseKey').value.trim();
+ document.getElementById('supabaseUrl').value = url;
+ if (!url || !key) {
   alert('Syötä sekä Supabase Project URL että Publishable / Anon Key.');
   return;
  }
- await put('settings',{
-  id:'supabase',
+ await put('settings', {
+  id: 'supabase',
   url,
   key,
-  updated:new Date().toISOString()
+  updated: new Date().toISOString()
  });
- document.getElementById('supabaseStatus').textContent='Supabase-asetukset tallennettu.';
+ document.getElementById('supabaseStatus').textContent = 'Supabase-asetukset tallennettu.';
  await refresh();
 }
 
-function sbHeaders(cfg,extra={}){
+function sbHeaders(cfg, extra = {}) {
  return {
-  'apikey':cfg.key,
-  'Authorization':'Bearer '+cfg.key,
+  'apikey': cfg.key,
+  'Authorization': 'Bearer ' + cfg.key,
   ...extra
  };
 }
 
-async function testSupabase(){
- const cfg=getSupabaseConfig();
- const status=document.getElementById('supabaseStatus');
- if(!cfg.configured){
-  status.textContent='Puuttuu Project URL tai Publishable / Anon Key.';
+async function testSupabase() {
+ const cfg = getSupabaseConfig();
+ const status = document.getElementById('supabaseStatus');
+ if (!cfg.configured) {
+  status.textContent = 'Puuttuu Project URL tai Publishable / Anon Key.';
   return;
  }
- status.textContent='Testataan Supabase-yhteyttä...';
- try{
-  const res=await fetch(cfg.url+'/rest/v1/receipts?select=id&limit=1',{
-   headers:sbHeaders(cfg)
+ status.textContent = 'Testataan Supabase-yhteyttä...';
+ try {
+  const res = await fetch(cfg.url + '/rest/v1/receipts?select=id&limit=1', {
+   headers: sbHeaders(cfg)
   });
-  if(!res.ok){
-   const txt=await res.text();
-   throw Error('HTTP '+res.status+': '+txt);
+  if (!res.ok) {
+   const txt = await res.text();
+   throw Error('HTTP ' + res.status + ': ' + txt);
   }
-  status.textContent='Supabase-yhteys toimii! Taulut ovat käytettävissä.';
- }catch(e){
-  status.textContent='Supabase-virhe: '+e.message;
+  status.textContent = 'Supabase-yhteys toimii! Taulut ovat käytettävissä.';
+ } catch (e) {
+  status.textContent = 'Supabase-virhe: ' + e.message;
  }
 }
 
-function receiptStoragePath(record){
- const safe=(record.filename||'kuitti.jpg').replace(/[^\w.-]/g,'_');
- return record.id+'/'+safe;
+function receiptStoragePath(record) {
+ const safe = (record.filename || 'kuitti.jpg').replace(/[^\w.-]/g, '_');
+ return record.id + '/' + safe;
 }
 
-async function uploadReceiptBlob(cfg,record){
- if(!record.blob)return null;
- const path=receiptStoragePath(record);
- const res=await fetch(
-  cfg.url+'/storage/v1/object/'+RECEIPTS_BUCKET+'/'+encodeURI(path),
+async function uploadReceiptBlob(cfg, record) {
+ if (!record.blob) return null;
+ const path = receiptStoragePath(record);
+ const res = await fetch(
+  cfg.url + '/storage/v1/object/' + RECEIPTS_BUCKET + '/' + encodeURI(path),
   {
-   method:'POST',
-   headers:sbHeaders(cfg,{
-    'Content-Type':record.mime||'image/jpeg',
-    'x-upsert':'true'
+   method: 'POST',
+   headers: sbHeaders(cfg, {
+    'Content-Type': record.mime || 'image/jpeg',
+    'x-upsert': 'true'
    }),
-   body:record.blob
+   body: record.blob
   }
  );
- if(!res.ok){
-  const txt=await res.text();
-  throw Error('Storage-lataus epäonnistui (HTTP '+res.status+'): '+txt);
+ if (!res.ok) {
+  const txt = await res.text();
+  throw Error('Storage-lataus epäonnistui (HTTP ' + res.status + '): ' + txt);
  }
  return path;
 }
 
-async function downloadReceiptBlob(cfg,storagePath,mime){
- if(!storagePath)return null;
- const res=await fetch(
-  cfg.url+'/storage/v1/object/public/'+RECEIPTS_BUCKET+'/'+encodeURI(storagePath),
-  {headers:sbHeaders(cfg)}
+async function downloadReceiptBlob(cfg, storagePath, mime) {
+ if (!storagePath) return null;
+ const res = await fetch(
+  cfg.url + '/storage/v1/object/public/' + RECEIPTS_BUCKET + '/' + encodeURI(storagePath),
+  { headers: sbHeaders(cfg) }
  );
- if(!res.ok)return null;
- const rawBlob=await res.blob();
- return mime?new Blob([rawBlob],{type:mime}):rawBlob;
+ if (!res.ok) return null;
+ const rawBlob = await res.blob();
+ return mime ? new Blob([rawBlob], { type: mime }) : rawBlob;
 }
 
-function serializeReceiptForCloud(record){
- const {blob,...rest}=record;
+function serializeReceiptForCloud(record) {
+ const { blob, ...rest } = record;
  return {
   ...rest,
-  storage_path:record.storage_path||receiptStoragePath(record),
-  updated:new Date().toISOString()
+  storage_path: record.storage_path || receiptStoragePath(record),
+  updated: new Date().toISOString()
  };
 }
 
-async function upsertTableRow(cfg,table,row){
- const res=await fetch(
-  cfg.url+'/rest/v1/'+table+'?on_conflict=id',
+async function upsertTableRow(cfg, table, row) {
+ const res = await fetch(
+  cfg.url + '/rest/v1/' + table + '?on_conflict=id',
   {
-   method:'POST',
-   headers:sbHeaders(cfg,{
-    'Content-Type':'application/json',
-    'Prefer':'resolution=merge-duplicates,return=minimal'
+   method: 'POST',
+   headers: sbHeaders(cfg, {
+    'Content-Type': 'application/json',
+    'Prefer': 'resolution=merge-duplicates,return=minimal'
    }),
-   body:JSON.stringify(row)
+   body: JSON.stringify(row)
   }
  );
- if(!res.ok){
-  const txt=await res.text();
-  throw Error('Taulun '+table+' tallennus epäonnistui (HTTP '+res.status+'): '+txt);
+ if (!res.ok) {
+  const txt = await res.text();
+  throw Error('Taulun ' + table + ' tallennus epäonnistui (HTTP ' + res.status + '): ' + txt);
  }
 }
 
-async function fetchTableRows(cfg,table){
- const res=await fetch(cfg.url+'/rest/v1/'+table+'?select=*',{
-  headers:sbHeaders(cfg)
+async function fetchTableRows(cfg, table) {
+ const res = await fetch(cfg.url + '/rest/v1/' + table + '?select=*', {
+  headers: sbHeaders(cfg)
  });
- if(!res.ok){
-  const txt=await res.text();
-  throw Error('Taulun '+table+' haku epäonnistui (HTTP '+res.status+'): '+txt);
+ if (!res.ok) {
+  const txt = await res.text();
+  throw Error('Taulun ' + table + ' haku epäonnistui (HTTP ' + res.status + '): ' + txt);
  }
  return await res.json();
 }
 
-async function syncReceiptToSupabase(record){
- const cfg=getSupabaseConfig();
- if(!cfg.configured)return;
- const path=await uploadReceiptBlob(cfg,record);
- const row=serializeReceiptForCloud({...record,storage_path:path});
- await upsertTableRow(cfg,'receipts',row);
+async function syncReceiptToSupabase(record) {
+ const cfg = getSupabaseConfig();
+ if (!cfg.configured) return;
+ const path = await uploadReceiptBlob(cfg, record);
+ const row = serializeReceiptForCloud({ ...record, storage_path: path });
+ await upsertTableRow(cfg, 'receipts', row);
 }
 
-async function syncRowToSupabase(table,row){
- const cfg=getSupabaseConfig();
- if(!cfg.configured)return;
- await upsertTableRow(cfg,table,row);
+async function syncRowToSupabase(table, row) {
+ const cfg = getSupabaseConfig();
+ if (!cfg.configured) return;
+ await upsertTableRow(cfg, table, row);
 }
 
-async function syncWithSupabase(){
- const cfg=getSupabaseConfig();
- const status=document.getElementById('supabaseStatus');
- if(!cfg.configured){
-  status.textContent='Syötä ensin Supabase URL ja Publishable / Anon Key.';
+async function syncWithSupabase() {
+ const cfg = getSupabaseConfig();
+ const status = document.getElementById('supabaseStatus');
+ if (!cfg.configured) {
+  status.textContent = 'Syötä ensin Supabase URL ja Publishable / Anon Key.';
   return;
  }
- status.textContent='Synkronoidaan tietoja Supabasen kanssa...';
- try{
-  const localReceipts=await getAll('receipts');
-  const localCrypto=await getAll('crypto');
-  const localJournal=await getAll('journal');
+ status.textContent = 'Synkronoidaan tietoja Supabasen kanssa...';
+ try {
+  const localReceipts = await getAll('receipts');
+  const localCrypto = await getAll('crypto');
+  const localJournal = await getAll('journal');
 
-  for(const r of localReceipts){
+  for (const r of localReceipts) {
    await syncReceiptToSupabase(r);
   }
-  for(const c of localCrypto){
-   await upsertTableRow(cfg,'crypto',c);
+  for (const c of localCrypto) {
+   await upsertTableRow(cfg, 'crypto', c);
   }
-  for(const j of localJournal){
-   await upsertTableRow(cfg,'journal',j);
+  for (const j of localJournal) {
+   await upsertTableRow(cfg, 'journal', j);
   }
 
-  const remoteReceipts=await fetchTableRows(cfg,'receipts');
-  const localReceiptMap=new Map(localReceipts.map(x=>[x.id,x]));
+  const remoteReceipts = await fetchTableRows(cfg, 'receipts');
+  const localReceiptMap = new Map(localReceipts.map(x => [x.id, x]));
 
-  for(const rr of remoteReceipts){
-   const lr=localReceiptMap.get(rr.id);
-   let blob=lr?.blob||null;
-   if(!blob&&rr.storage_path){
-    blob=await downloadReceiptBlob(cfg,rr.storage_path,rr.mime);
+  for (const rr of remoteReceipts) {
+   const lr = localReceiptMap.get(rr.id);
+   let blob = lr?.blob || null;
+   if (!blob && rr.storage_path) {
+    blob = await downloadReceiptBlob(cfg, rr.storage_path, rr.mime);
    }
-   await put('receipts',{
+   await put('receipts', {
     ...rr,
     blob
    });
   }
 
-  const remoteCrypto=await fetchTableRows(cfg,'crypto');
-  for(const rc of remoteCrypto){
-   await put('crypto',rc);
+  const remoteCrypto = await fetchTableRows(cfg, 'crypto');
+  for (const rc of remoteCrypto) {
+   await put('crypto', rc);
   }
 
-  const remoteJournal=await fetchTableRows(cfg,'journal');
-  for(const rj of remoteJournal){
-   await put('journal',rj);
+  const remoteJournal = await fetchTableRows(cfg, 'journal');
+  for (const rj of remoteJournal) {
+   await put('journal', rj);
   }
 
   await refresh();
-  status.textContent='Synkronointi valmis ('+remoteReceipts.length+' kuittia, '+remoteCrypto.length+' kryptotapahtumaa).';
- }catch(e){
-  status.textContent='Synkronointivirhe: '+e.message;
+  status.textContent = 'Synkronointi valmis (' + remoteReceipts.length + ' kuittia, ' + remoteCrypto.length + ' kryptotapahtumaa).';
+ } catch (e) {
+  status.textContent = 'Synkronointivirhe: ' + e.message;
  }
 }
 
@@ -813,140 +847,131 @@ async function syncWithSupabase(){
 // KUITIN VALINTA JA ESIKATSELU
 // ==========================================
 
-let selectedReceiptFile=null;
-let previewURL=null;
+let selectedReceiptFile = null;
+let previewURL = null;
 
-const cameraInput=document.getElementById('cameraInput');
-const galleryInput=document.getElementById('galleryInput');
+const cameraInput = document.getElementById('cameraInput');
+const galleryInput = document.getElementById('galleryInput');
 
-cameraInput.addEventListener('change',handleReceiptSelection);
-galleryInput.addEventListener('change',handleReceiptSelection);
+cameraInput.addEventListener('change', handleReceiptSelection);
+galleryInput.addEventListener('change', handleReceiptSelection);
 
-async function handleReceiptSelection(event){
+async function handleReceiptSelection(event) {
+ const file = event.target.files?.[0];
+ if (!file) return;
 
- const file=event.target.files?.[0];
-
- if(!file)return;
-
- if(!file.type.startsWith('image/')&&file.type!=='application/pdf'){
+ if (!file.type.startsWith('image/') && file.type !== 'application/pdf') {
   alert('Valitse kuva tai PDF-tiedosto.');
-  event.target.value='';
+  event.target.value = '';
   return;
  }
 
- let chosenFile=file;
- if(file.type.startsWith('image/')){
-  try{
-   chosenFile=await compressImageFile(file,1600,0.82);
-  }catch(_){
-   chosenFile=file;
+ let chosenFile = file;
+ if (file.type.startsWith('image/')) {
+  try {
+   chosenFile = await compressImageFile(file, 1600, 0.82);
+  } catch (_) {
+   chosenFile = file;
   }
  }
 
- selectedReceiptFile=chosenFile;
+ selectedReceiptFile = chosenFile;
 
- document.getElementById('selectedFile').textContent=
-  'Valittu tiedosto: '+chosenFile.name+
-  ' ('+(chosenFile.size/1024).toFixed(0)+' kt)';
+ document.getElementById('selectedFile').textContent =
+  'Valittu tiedosto: ' + chosenFile.name +
+  ' (' + (chosenFile.size / 1024).toFixed(0) + ' kt)';
 
- const preview=document.getElementById('preview');
+ const preview = document.getElementById('preview');
 
- if(previewURL){
+ if (previewURL) {
   URL.revokeObjectURL(previewURL);
-  previewURL=null;
+  previewURL = null;
  }
 
- if(chosenFile.type.startsWith('image/')){
-  previewURL=URL.createObjectURL(chosenFile);
-  preview.src=previewURL;
-  preview.hidden=false;
- }else{
-  preview.hidden=true;
+ if (chosenFile.type.startsWith('image/')) {
+  previewURL = URL.createObjectURL(chosenFile);
+  preview.src = previewURL;
+  preview.hidden = false;
+ } else {
+  preview.hidden = true;
  }
 
- if(event.target===cameraInput){
-  galleryInput.value='';
- }else{
-  cameraInput.value='';
+ if (event.target === cameraInput) {
+  galleryInput.value = '';
+ } else {
+  cameraInput.value = '';
  }
 }
 
-function clearReceiptSelection(){
+function clearReceiptSelection() {
+ selectedReceiptFile = null;
 
- selectedReceiptFile=null;
+ cameraInput.value = '';
+ galleryInput.value = '';
 
- cameraInput.value='';
- galleryInput.value='';
-
- if(previewURL){
+ if (previewURL) {
   URL.revokeObjectURL(previewURL);
-  previewURL=null;
+  previewURL = null;
  }
 
- document.getElementById('preview').hidden=true;
- document.getElementById('selectedFile').textContent=
+ document.getElementById('preview').hidden = true;
+ document.getElementById('selectedFile').textContent =
   'Ei vielä valittua kuittia.';
- document.getElementById('receiptNote').value='';
+ document.getElementById('receiptNote').value = '';
 }
 
 // ==========================================
 // KUITIN TALLENNUS
 // ==========================================
 
-async function saveReceipt(){
+async function saveReceipt() {
+ const rawFile = selectedReceiptFile;
 
- const rawFile=selectedReceiptFile;
-
- if(!rawFile){
+ if (!rawFile) {
   alert('Ota kuva kuitista tai valitse kuva puhelimesta.');
   return;
  }
 
- let f=rawFile;
- if(rawFile.type.startsWith('image/')){
-  try{
-   f=await compressImageFile(rawFile,1600,0.82);
-  }catch(_){
-   f=rawFile;
+ let f = rawFile;
+ if (rawFile.type.startsWith('image/')) {
+  try {
+   f = await compressImageFile(rawFile, 1600, 0.82);
+  } catch (_) {
+   f = rawFile;
   }
  }
 
- const record={
-  id:crypto.randomUUID(),
-  created:new Date().toISOString(),
-  note:document.getElementById('receiptNote').value,
-  filename:f.name||'kuitti.jpg',
-  mime:f.type||'image/jpeg',
-  blob:f,
-  status:'pending',
-  result:null,
-  approved:false
+ const record = {
+  id: crypto.randomUUID(),
+  created: new Date().toISOString(),
+  note: document.getElementById('receiptNote').value,
+  filename: f.name || 'kuitti.jpg',
+  mime: f.type || 'image/jpeg',
+  blob: f,
+  status: 'pending',
+  result: null,
+  approved: false
  };
 
- try{
+ try {
+  await put('receipts', record);
 
-  await put('receipts',record);
-
-  let cloudMsg='';
-  const cfg=getSupabaseConfig();
-  if(cfg.configured){
-   try{
+  let cloudMsg = '';
+  const cfg = getSupabaseConfig();
+  if (cfg.configured) {
+   try {
     await syncReceiptToSupabase(record);
-    cloudMsg=' Ja ladattu Supabaseen ('+(f.size/1024).toFixed(0)+' kt).';
-   }catch(syncErr){
-    cloudMsg=' (Paikallisesti tallennettu, Supabase-siirto: '+syncErr.message+')';
+    cloudMsg = ' Ja ladattu Supabaseen (' + (f.size / 1024).toFixed(0) + ' kt).';
+   } catch (syncErr) {
+    cloudMsg = ' (Paikallisesti tallennettu, Supabase-siirto: ' + syncErr.message + ')';
    }
   }
 
   clearReceiptSelection();
-
   await refresh();
-
-  alert('Kuitti tallennettu onnistuneesti!'+cloudMsg);
-
- }catch(e){
-
-  alert('Tallennus epäonnistui: '+e.message);
+  alert('Kuitti tallennettu onnistuneesti!' + cloudMsg);
+ } catch (e) {
+  alert('Tallennus epäonnistui: ' + e.message);
  }
 }
 
@@ -954,22 +979,21 @@ async function saveReceipt(){
 // KUITIN POISTAMINEN
 // ==========================================
 
-async function removeReceipt(id){
+async function removeReceipt(id) {
+ if (!confirm('Poistetaanko kuitti pysyvästi?')) return;
 
- if(!confirm('Poistetaanko kuitti pysyvästi?'))return;
-
- try{
-  await deleteRecord('receipts',id);
-  const cfg=getSupabaseConfig();
-  if(cfg.configured){
-   await fetch(cfg.url+'/rest/v1/receipts?id=eq.'+encodeURIComponent(id),{
-    method:'DELETE',
-    headers:sbHeaders(cfg)
+ try {
+  await deleteRecord('receipts', id);
+  const cfg = getSupabaseConfig();
+  if (cfg.configured) {
+   await fetch(cfg.url + '/rest/v1/receipts?id=eq.' + encodeURIComponent(id), {
+    method: 'DELETE',
+    headers: sbHeaders(cfg)
    });
   }
   await refresh();
- }catch(e){
-  alert('Poistaminen epäonnistui: '+e.message);
+ } catch (e) {
+  alert('Poistaminen epäonnistui: ' + e.message);
  }
 }
 
@@ -977,39 +1001,28 @@ async function removeReceipt(id){
 // KUITIN TARKASTELU
 // ==========================================
 
-async function showReceipt(id){
+async function showReceipt(id) {
+ const all = await getAll('receipts');
+ const x = all.find(r => r.id === id);
 
- const all=await getAll('receipts');
- const x=all.find(r=>r.id===id);
+ if (!x) return;
 
- if(!x)return;
+ let msg = 'Tiedosto: ' + x.filename;
+ msg += '\nPäivä: ' + x.created;
+ msg += '\nTila: ' + x.status;
+ if (x.error) msg += '\nVirhe: ' + x.error;
 
- let msg='Tiedosto: '+x.filename;
- msg+='
-Päivä: '+x.created;
- msg+='
-Tila: '+x.status;
- if(x.error)msg+='
-Virhe: '+x.error;
+ if (x.result) {
+  msg += '\n\nMyyjä: ' + (x.result.merchant || '');
+  msg += '\nLoppusumma: ' + money(x.result.total);
 
- if(x.result){
-  msg+='
+  msg += '\n\nOstokset:\n';
 
-Myyjä: '+(x.result.merchant||'');
-  msg+='
-Loppusumma: '+money(x.result.total);
-
-  msg+='
-
-Ostokset:
-';
-
-  (x.result.items||[]).forEach(i=>{
-   msg+=
-    '
-'+i.description+
-    ' | '+i.category+
-    ' | '+money(i.total);
+  (x.result.items || []).forEach(i => {
+   msg +=
+    '\n' + i.description +
+    ' | ' + i.category +
+    ' | ' + money(i.total);
   });
  }
 
@@ -1020,54 +1033,51 @@ Ostokset:
 // KRYPTOTAPAHTUMAT
 // ==========================================
 
-async function saveCrypto(){
+async function saveCrypto() {
+ const asset = document.getElementById('asset').value.trim().toUpperCase();
+ const quantity = Number(document.getElementById('quantity').value);
+ const amount = Number(document.getElementById('cryptoValue').value);
 
- const asset=document.getElementById('asset').value.trim().toUpperCase();
- const quantity=Number(document.getElementById('quantity').value);
- const amount=Number(document.getElementById('cryptoValue').value);
-
- if(!asset||!quantity||!amount){
+ if (!asset || !quantity || !amount) {
   alert('Täytä valuutta, määrä ja euroarvo.');
   return;
  }
 
- const record={
-  id:crypto.randomUUID(),
-  exchange:document.getElementById('exchange').value,
-  type:document.getElementById('tradeType').value,
+ const record = {
+  id: crypto.randomUUID(),
+  exchange: document.getElementById('exchange').value,
+  type: document.getElementById('tradeType').value,
   asset,
   quantity,
   amount,
-  fee:Number(document.getElementById('cryptoFee').value||0),
-  date:document.getElementById('cryptoDate').value,
-  created:new Date().toISOString()
+  fee: Number(document.getElementById('cryptoFee').value || 0),
+  date: document.getElementById('cryptoDate').value,
+  created: new Date().toISOString()
  };
 
- await put('crypto',record);
- try{await syncRowToSupabase('crypto',record);}catch(_){}
+ await put('crypto', record);
+ try { await syncRowToSupabase('crypto', record); } catch (_) {}
 
- document.getElementById('asset').value='';
- document.getElementById('quantity').value='';
- document.getElementById('cryptoValue').value='';
+ document.getElementById('asset').value = '';
+ document.getElementById('quantity').value = '';
+ document.getElementById('cryptoValue').value = '';
 
  await refresh();
-
  alert('Kryptotapahtuma tallennettu.');
 }
 
-async function removeCrypto(id){
+async function removeCrypto(id) {
+ if (!confirm('Poistetaanko kryptotapahtuma?')) return;
 
- if(!confirm('Poistetaanko kryptotapahtuma?'))return;
-
- await deleteRecord('crypto',id);
- const cfg=getSupabaseConfig();
- if(cfg.configured){
-  try{
-   await fetch(cfg.url+'/rest/v1/crypto?id=eq.'+encodeURIComponent(id),{
-    method:'DELETE',
-    headers:sbHeaders(cfg)
+ await deleteRecord('crypto', id);
+ const cfg = getSupabaseConfig();
+ if (cfg.configured) {
+  try {
+   await fetch(cfg.url + '/rest/v1/crypto?id=eq.' + encodeURIComponent(id), {
+    method: 'DELETE',
+    headers: sbHeaders(cfg)
    });
-  }catch(_){}
+  } catch (_) {}
  }
  await refresh();
 }
@@ -1076,164 +1086,152 @@ async function removeCrypto(id){
 // ETUSIVU JA RAPORTIT
 // ==========================================
 
-async function refresh(){
+async function refresh() {
+ if (!db) return;
 
- if(!db)return;
+ const receipts = await getAll('receipts');
+ const cryptos = await getAll('crypto');
+ const journal = await getAll('journal');
+ const cfg = getSupabaseConfig();
 
- const receipts=await getAll('receipts');
- const cryptos=await getAll('crypto');
- const journal=await getAll('journal');
- const cfg=getSupabaseConfig();
+ document.getElementById('countReceipts').textContent = receipts.length;
+ document.getElementById('countCrypto').textContent = cryptos.length;
+ document.getElementById('pending').textContent =
+  receipts.filter(x => x.status === 'pending' || x.status === 'error').length;
 
- document.getElementById('countReceipts').textContent=receipts.length;
+ document.getElementById('totalExpenses').textContent =
+  money(receipts.reduce((s, x) => s + Number(x.result?.total || 0), 0));
 
- document.getElementById('countCrypto').textContent=cryptos.length;
-
- document.getElementById('pending').textContent=
-  receipts.filter(x=>x.status==='pending'||x.status==='error').length;
-
- document.getElementById('totalExpenses').textContent=
-  money(receipts.reduce((s,x)=>s+Number(x.result?.total||0),0));
-
- document.getElementById('recent').innerHTML=
-  receipts.slice(-6).reverse().map(x=>`
+ document.getElementById('recent').innerHTML =
+  receipts.slice(-6).reverse().map(x => `
    <p>${esc(x.filename)} –
    <span class="status">${esc(x.status)}</span></p>
-  `).join('')||'Ei kuitteja.';
+  `).join('') || 'Ei kuitteja.';
 
- document.getElementById('receiptList').innerHTML=
- receipts.slice().reverse().map(x=>`
-  <div class="receipt">
-   <b>${esc(x.filename)}</b>
+ document.getElementById('receiptList').innerHTML =
+  receipts.slice().reverse().map(x => `
+   <div class="receipt">
+    <b>${esc(x.filename)}</b>
 
-   <p class="muted">${esc(x.note||'Ei lisätietoja')}</p>
+    <p class="muted">${esc(x.note || 'Ei lisätietoja')}</p>
 
-   <span class="status ${
-    x.status==='done'||x.status==='approved'?'good':'wait'
-   }">${esc(x.status)}</span>
+    <span class="status ${
+     x.status === 'done' || x.status === 'approved' ? 'good' : 'wait'
+    }">${esc(x.status)}</span>
 
-   ${x.error?`<p class="muted">Virhe: ${esc(x.error)}</p>`:''}
+    ${x.error ? `<p class="muted">Virhe: ${esc(x.error)}</p>` : ''}
 
-   ${x.result?`
-    <p>Myyjä: ${esc(x.result.merchant||'Ei tunnistettu')}</p>
-    <p>Yhteensä: ${money(x.result.total)}</p>
-   `:''}
+    ${x.result ? `
+     <p>Myyjä: ${esc(x.result.merchant || 'Ei tunnistettu')}</p>
+     <p>Yhteensä: ${money(x.result.total)}</p>
+    ` : ''}
 
-   <div class="actions">
-    <button class="secondary"
-    onclick="showReceipt('${x.id}')">
-    Näytä tiedot
-    </button>
+    <div class="actions">
+     <button type="button" class="secondary" data-action="show-receipt" data-id="${esc(x.id)}">
+     Näytä tiedot
+     </button>
 
-    <button class="danger"
-    onclick="removeReceipt('${x.id}')">
-    Poista
-    </button>
+     <button type="button" class="danger" data-action="remove-receipt" data-id="${esc(x.id)}">
+     Poista
+     </button>
+    </div>
    </div>
-  </div>
- `).join('')||'Ei kuitteja.';
+  `).join('') || 'Ei kuitteja.';
 
- document.getElementById('cryptoRows').innerHTML=
- cryptos.map(x=>`
-  <tr>
-   <td>${esc(x.date)}</td>
-   <td>${esc(x.exchange)}</td>
-   <td>${esc(x.type)}</td>
-   <td>${esc(x.asset)}</td>
-   <td>${x.quantity}</td>
-   <td>${money(x.amount)}</td>
-   <td>
-    <button class="danger"
-    onclick="removeCrypto('${x.id}')">
-    Poista
-    </button>
-   </td>
-  </tr>
- `).join('');
+ document.getElementById('cryptoRows').innerHTML =
+  cryptos.map(x => `
+   <tr>
+    <td>${esc(x.date)}</td>
+    <td>${esc(x.exchange)}</td>
+    <td>${esc(x.type)}</td>
+    <td>${esc(x.asset)}</td>
+    <td>${x.quantity}</td>
+    <td>${money(x.amount)}</td>
+    <td>
+     <button type="button" class="danger" data-action="remove-crypto" data-id="${esc(x.id)}">
+     Poista
+     </button>
+    </td>
+   </tr>
+  `).join('');
 
- const categories={};
+ const categories = {};
 
- receipts.forEach(x=>{
-  if(x.result){
-   (x.result.items||[]).forEach(i=>{
-    const c=i.category||'Muut';
-    categories[c]=(categories[c]||0)+Number(i.total||0);
+ receipts.forEach(x => {
+  if (x.result) {
+   (x.result.items || []).forEach(i => {
+    const c = i.category || 'Muut';
+    categories[c] = (categories[c] || 0) + Number(i.total || 0);
    });
   }
  });
 
- document.getElementById('categoryReport').innerHTML=
- Object.entries(categories).map(([k,v])=>
-  `<p>${esc(k)}: <b>${money(v)}</b></p>`
- ).join('')||'Ei tunnistettuja kuluja.';
+ document.getElementById('categoryReport').innerHTML =
+  Object.entries(categories).map(([k, v]) =>
+   `<p>${esc(k)}: <b>${money(v)}</b></p>`
+  ).join('') || 'Ei tunnistettuja kuluja.';
 
- document.getElementById('cryptoReport').innerHTML=
- cryptos.map(x=>`
-  <p>${esc(x.date)} · ${esc(x.exchange)} ·
-  ${esc(x.type)} · ${esc(x.asset)} · ${money(x.amount)}</p>
- `).join('')||'Ei tapahtumia.';
+ document.getElementById('cryptoReport').innerHTML =
+  cryptos.map(x => `
+   <p>${esc(x.date)} · ${esc(x.exchange)} ·
+   ${esc(x.type)} · ${esc(x.asset)} · ${money(x.amount)}</p>
+  `).join('') || 'Ei tapahtumia.';
 
- document.getElementById('accountingRows').innerHTML=
- journal.map(x=>`
-  <div class="receipt">
-   ${esc(x.date)} · ${esc(x.description)}
-   · ${money(x.amount)}
-   <span class="status">${esc(x.status)}</span>
-  </div>
- `).join('')||'Ei kirjauksia.';
+ document.getElementById('accountingRows').innerHTML =
+  journal.map(x => `
+   <div class="receipt">
+    ${esc(x.date)} · ${esc(x.description)}
+    · ${money(x.amount)}
+    <span class="status">${esc(x.status)}</span>
+   </div>
+  `).join('') || 'Ei kirjauksia.';
 
- document.getElementById('dbStatus').textContent=
- 'Paikallinen tietokanta käytössä'+(cfg.configured?' + Supabase ('+cfg.url+')':' (Supabase-avain puuttuu)')+'. Kuitteja: '+
- receipts.length+'. Kryptotapahtumia: '+cryptos.length+
- '. Kirjanpitovientejä: '+journal.length+'.';
+ document.getElementById('dbStatus').textContent =
+  'Paikallinen tietokanta käytössä' + (cfg.configured ? ' + Supabase (' + cfg.url + ')' : ' (Supabase-avain puuttuu)') + '. Kuitteja: ' +
+  receipts.length + '. Kryptotapahtumia: ' + cryptos.length +
+  '. Kirjanpitovientejä: ' + journal.length + '.';
 }
 
 // ==========================================
 // JSON-VIENTI
 // ==========================================
 
-async function exportJSON(){
+async function exportJSON() {
+ const receipts = await getAll('receipts');
+ const cryptos = await getAll('crypto');
+ const settings = await getAll('settings');
+ const journal = await getAll('journal');
 
- const receipts=await getAll('receipts');
- const cryptos=await getAll('crypto');
- const settings=await getAll('settings');
- const journal=await getAll('journal');
-
- const data={
-  application:'Yrityskirjanpito',
-  version:4,
-  created:new Date().toISOString(),
-  receipts:[],
-  crypto:cryptos,
+ const data = {
+  application: 'Yrityskirjanpito',
+  version: 4,
+  created: new Date().toISOString(),
+  receipts: [],
+  crypto: cryptos,
   settings,
   journal
  };
 
- for(const r of receipts){
-
+ for (const r of receipts) {
   data.receipts.push({
    ...r,
-   blob:r.blob?await blobToBase64(r.blob):null
+   blob: r.blob ? await blobToBase64(r.blob) : null
   });
  }
 
  download(
-  new Blob([JSON.stringify(data)],{
-   type:'application/json'
+  new Blob([JSON.stringify(data)], {
+   type: 'application/json'
   }),
   'yrityskirjanpito.json'
  );
 }
 
-function blobToBase64(blob){
-
- return new Promise((resolve,reject)=>{
-
-  const reader=new FileReader();
-
-  reader.onload=()=>resolve(reader.result);
-  reader.onerror=reject;
-
+function blobToBase64(blob) {
+ return new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result);
+  reader.onerror = reject;
   reader.readAsDataURL(blob);
  });
 }
@@ -1242,42 +1240,40 @@ function blobToBase64(blob){
 // JSON-PALAUTUS
 // ==========================================
 
-async function restoreJSON(){
+async function restoreJSON() {
+ const f = document.getElementById('jsonFile').files[0];
 
- const f=document.getElementById('jsonFile').files[0];
-
- if(!f){
+ if (!f) {
   alert('Valitse JSON-tiedosto.');
   return;
  }
 
- if(!confirm('Palautus korvaa nykyiset tiedot. Jatketaanko?'))return;
+ if (!confirm('Palautus korvaa nykyiset tiedot. Jatketaanko?')) return;
 
- try{
+ try {
+  const data = JSON.parse(await f.text());
 
-  const data=JSON.parse(await f.text());
-
-  if(
-   data.application!=='Yrityskirjanpito'||
-   data.version!==4
-  ){
+  if (
+   data.application !== 'Yrityskirjanpito' ||
+   data.version !== 4
+  ) {
    throw Error('Väärä varmuuskopion versio.');
   }
 
-  const receipts=(data.receipts||[]).map(r=>{
-   if(!r.blob)return {...r,blob:null};
-   const parts=r.blob.split(',');
-   const mime=parts[0].match(/:(.*?);/)[1];
-   const binary=atob(parts[1]);
-   const bytes=new Uint8Array(binary.length);
+  const receipts = (data.receipts || []).map(r => {
+   if (!r.blob) return { ...r, blob: null };
+   const parts = r.blob.split(',');
+   const mime = parts[0].match(/:(.*?);/)[1];
+   const binary = atob(parts[1]);
+   const bytes = new Uint8Array(binary.length);
 
-   for(let i=0;i<binary.length;i++){
-    bytes[i]=binary.charCodeAt(i);
+   for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
    }
 
    return {
     ...r,
-    blob:new Blob([bytes],{type:mime})
+    blob: new Blob([bytes], { type: mime })
    };
   });
 
@@ -1286,35 +1282,29 @@ async function restoreJSON(){
   await clearStore('settings');
   await clearStore('journal');
 
-  for(const r of receipts)await put('receipts',r);
-  for(const c of data.crypto||[])await put('crypto',c);
-  for(const s of data.settings||[])await put('settings',s);
-  for(const j of data.journal||[])await put('journal',j);
+  for (const r of receipts) await put('receipts', r);
+  for (const c of data.crypto || []) await put('crypto', c);
+  for (const s of data.settings || []) await put('settings', s);
+  for (const j of data.journal || []) await put('journal', j);
 
   await loadSupabaseConfigToUI();
   await refresh();
 
   alert('JSON-varmuuskopio palautettu.');
-
- }catch(e){
-
-  alert('Palautus epäonnistui: '+e.message);
+ } catch (e) {
+  alert('Palautus epäonnistui: ' + e.message);
  }
 }
-</script>
-
-<script>
 
 // ==========================================
 // OLLAMA-ASETUKSET
 // ==========================================
 
-function ollamaConfig(){
-
+function ollamaConfig() {
  return {
-  url:document.getElementById('ollamaUrl').value.trim().replace(/\/$/,''),
-  vision:document.getElementById('visionModel').value.trim(),
-  text:document.getElementById('textModel').value.trim()
+  url: document.getElementById('ollamaUrl').value.trim().replace(/\/$/, ''),
+  vision: document.getElementById('visionModel').value.trim(),
+  text: document.getElementById('textModel').value.trim()
  };
 }
 
@@ -1322,31 +1312,26 @@ function ollamaConfig(){
 // OLLAMA-YHTEYSTESTI
 // ==========================================
 
-async function testOllama(){
+async function testOllama() {
+ const c = ollamaConfig();
+ const status = document.getElementById('ollamaStatus');
 
- const c=ollamaConfig();
- const status=document.getElementById('ollamaStatus');
+ status.textContent = 'Testataan yhteyttä...';
 
- status.textContent='Testataan yhteyttä...';
+ try {
+  const response = await fetch(c.url + '/api/tags');
 
- try{
+  if (!response.ok) throw Error('HTTP ' + response.status);
 
-  const response=await fetch(c.url+'/api/tags');
+  const data = await response.json();
+  const models = (data.models || []).map(x => x.name);
 
-  if(!response.ok)throw Error('HTTP '+response.status);
-
-  const data=await response.json();
-
-  const models=(data.models||[]).map(x=>x.name);
-
-  status.textContent=
-   'Yhteys toimii. Asennetut mallit: '+
-   (models.join(', ')||'Ei löytynyt malleja.');
-
- }catch(e){
-
-  status.textContent=
-   'Yhteysvirhe: '+e.message+
+  status.textContent =
+   'Yhteys toimii. Asennetut mallit: ' +
+   (models.join(', ') || 'Ei löytynyt malleja.');
+ } catch (e) {
+  status.textContent =
+   'Yhteysvirhe: ' + e.message +
    '. Tarkista Ollama, CORS ja tietokoneen yhteys.';
  }
 }
@@ -1355,34 +1340,31 @@ async function testOllama(){
 // KUVAN MUUTTAMINEN BASE64-MUOTOON
 // ==========================================
 
-function fileBase64(blob){
+function fileBase64(blob) {
+ return new Promise((resolve, reject) => {
+  const reader = new FileReader();
 
- return new Promise((resolve,reject)=>{
-
-  const reader=new FileReader();
-
-  reader.onload=()=>{
-   const res=String(reader.result||'');
-   const idx=res.indexOf(',');
-   resolve(idx>=0?res.slice(idx+1):res);
+  reader.onload = () => {
+   const res = String(reader.result || '');
+   const idx = res.indexOf(',');
+   resolve(idx >= 0 ? res.slice(idx + 1) : res);
   };
 
-  reader.onerror=reject;
-
+  reader.onerror = reject;
   reader.readAsDataURL(blob);
  });
 }
 
-function parseJsonLoose(rawText){
- let clean=String(rawText||'').trim();
- clean=clean.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/i,'').trim();
- try{
+function parseJsonLoose(rawText) {
+ let clean = String(rawText || '').trim();
+ clean = clean.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+ try {
   return JSON.parse(clean);
- }catch(_){
-  const start=clean.indexOf('{');
-  const end=clean.lastIndexOf('}');
-  if(start>=0&&end>start){
-   return JSON.parse(clean.slice(start,end+1));
+ } catch (_) {
+  const start = clean.indexOf('{');
+  const end = clean.lastIndexOf('}');
+  if (start >= 0 && end > start) {
+   return JSON.parse(clean.slice(start, end + 1));
   }
   throw new Error('Malli ei palauttanut kelvollista JSON-muotoa.');
  }
@@ -1392,24 +1374,23 @@ function parseJsonLoose(rawText){
 // OLLAMA KUVANTUNNISTUS
 // ==========================================
 
-async function recognizeReceipt(receipt){
+async function recognizeReceipt(receipt) {
+ const c = ollamaConfig();
 
- const c=ollamaConfig();
-
- const jpegFile=await compressImageFile(
-  new File([receipt.blob],receipt.filename||'kuitti.jpg',{
-   type:receipt.blob.type||'image/jpeg'
+ const jpegFile = await compressImageFile(
+  new File([receipt.blob], receipt.filename || 'kuitti.jpg', {
+   type: receipt.blob.type || 'image/jpeg'
   }),
   1280,
   0.78
  );
 
- const encoded=await fileBase64(jpegFile);
- if(!encoded){
+ const encoded = await fileBase64(jpegFile);
+ if (!encoded) {
   throw new Error('Kuvadata on tyhjä.');
  }
 
- const prompt=`
+ const prompt = `
 Lue kuvassa oleva suomalainen ostokuitti.
 
 Palauta vain JSON seuraavassa muodossa:
@@ -1445,36 +1426,36 @@ OHJEET:
 9. Käytä desimaalilukuna pistettä.
 `;
 
- const response=await fetch(c.url+'/api/chat',{
-  method:'POST',
-  headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({
-   model:c.vision,
-   stream:false,
-   format:'json',
-   messages:[{
-    role:'user',
-    content:prompt,
-    images:[encoded]
+ const response = await fetch(c.url + '/api/chat', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+   model: c.vision,
+   stream: false,
+   format: 'json',
+   messages: [{
+    role: 'user',
+    content: prompt,
+    images: [encoded]
    }]
   })
  });
 
- if(!response.ok){
-  const errText=await response.text().catch(()=>'');
-  throw Error('Kuvantunnistus epäonnistui: HTTP '+response.status+(errText?' – '+errText:''));
+ if (!response.ok) {
+  const errText = await response.text().catch(() => '');
+  throw Error('Kuvantunnistus epäonnistui: HTTP ' + response.status + (errText ? ' – ' + errText : ''));
  }
 
- const answer=await response.json();
- const parsed=parseJsonLoose(answer?.message?.content);
+ const answer = await response.json();
+ const parsed = parseJsonLoose(answer?.message?.content);
  return {
-  merchant:parsed?.merchant||null,
-  date:parsed?.date||null,
-  total:parsed?.total!=null?Number(parsed.total):null,
-  vat_total:parsed?.vat_total!=null?Number(parsed.vat_total):null,
-  currency:parsed?.currency||'EUR',
-  items:Array.isArray(parsed?.items)?parsed.items:[],
-  notes:parsed?.notes||''
+  merchant: parsed?.merchant || null,
+  date: parsed?.date || null,
+  total: parsed?.total != null ? Number(parsed.total) : null,
+  vat_total: parsed?.vat_total != null ? Number(parsed.vat_total) : null,
+  currency: parsed?.currency || 'EUR',
+  items: Array.isArray(parsed?.items) ? parsed.items : [],
+  notes: parsed?.notes || ''
  };
 }
 
@@ -1482,11 +1463,10 @@ OHJEET:
 // TUOTTEIDEN LUOKITTELU
 // ==========================================
 
-async function categorizeReceipt(result){
+async function categorizeReceipt(result) {
+ const c = ollamaConfig();
 
- const c=ollamaConfig();
-
- const categories=[
+ const categories = [
   'Polttoaineet',
   'Työkalut',
   'Työvälineet',
@@ -1501,7 +1481,7 @@ async function categorizeReceipt(result){
   'Muut'
  ];
 
- const prompt=`
+ const prompt = `
 Olet suomalaisen osakeyhtiön kirjanpidon luokittelua avustava tekoäly.
 
 Luokittele jokainen kuitin tuote erikseen.
@@ -1532,175 +1512,168 @@ OHJEET:
 6. Käytä vain sallittuja kategorioita.
 
 Kuitin tuotteet:
-${JSON.stringify(result.items||[])}
+${JSON.stringify(result.items || [])}
 `;
 
- const response=await fetch(c.url+'/api/chat',{
-  method:'POST',
-  headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({
-   model:c.text,
-   stream:false,
-   format:'json',
-   messages:[{
-    role:'user',
-    content:prompt
+ const response = await fetch(c.url + '/api/chat', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+   model: c.text,
+   stream: false,
+   format: 'json',
+   messages: [{
+    role: 'user',
+    content: prompt
    }]
   })
  });
 
- if(!response.ok){
-  const errText=await response.text().catch(()=>'');
-  throw Error('Luokittelu epäonnistui: HTTP '+response.status+(errText?' – '+errText:''));
+ if (!response.ok) {
+  const errText = await response.text().catch(() => '');
+  throw Error('Luokittelu epäonnistui: HTTP ' + response.status + (errText ? ' – ' + errText : ''));
  }
 
- const answer=await response.json();
- const parsed=parseJsonLoose(answer?.message?.content);
- return Array.isArray(parsed?.items)?parsed.items:[];
+ const answer = await response.json();
+ const parsed = parseJsonLoose(answer?.message?.content);
+ return Array.isArray(parsed?.items) ? parsed.items : [];
 }
 
-async function requeueErrorReceipts(){
- const status=document.getElementById('processStatus');
- const all=await getAll('receipts');
- const errors=all.filter(x=>x.status==='error');
- for(const r of errors){
-  r.status='pending';
-  r.error=null;
-  await put('receipts',r);
-  try{await syncReceiptToSupabase(r);}catch(_){}
+async function requeueErrorReceipts() {
+ const status = document.getElementById('processStatus');
+ const all = await getAll('receipts');
+ const errors = all.filter(x => x.status === 'error');
+ for (const r of errors) {
+  r.status = 'pending';
+  r.error = null;
+  await put('receipts', r);
+  try { await syncReceiptToSupabase(r); } catch (_) {}
  }
  await refresh();
- status.textContent='Palautettiin '+errors.length+' virheellistä kuittia odottaviksi.';
+ status.textContent = 'Palautettiin ' + errors.length + ' virheellistä kuittia odottaviksi.';
 }
 
 // ==========================================
 // KUITTIEN KÄSITTELY
 // ==========================================
 
-async function processReceipts(){
+async function processReceipts() {
+ const status = document.getElementById('processStatus');
+ const results = document.getElementById('aiResults');
 
- const status=document.getElementById('processStatus');
- const results=document.getElementById('aiResults');
-
- const cfg=getSupabaseConfig();
- if(cfg.configured){
-  try{await syncWithSupabase();}catch(_){}
+ const cfg = getSupabaseConfig();
+ if (cfg.configured) {
+  try { await syncWithSupabase(); } catch (_) {}
  }
 
- const all=await getAll('receipts');
+ const all = await getAll('receipts');
+ const pending = all.filter(x => x.status === 'pending' || x.status === 'error');
 
- const pending=all.filter(x=>x.status==='pending'||x.status==='error');
-
- if(!pending.length){
-  status.textContent='Ei odottavia tai virheellisiä kuitteja.';
+ if (!pending.length) {
+  status.textContent = 'Ei odottavia tai virheellisiä kuitteja.';
   return;
  }
 
- const c=ollamaConfig();
+ const c = ollamaConfig();
 
- if(!c.vision||!c.text){
+ if (!c.vision || !c.text) {
   alert('Tarkista mallien nimet.');
   return;
  }
 
- results.innerHTML='';
+ results.innerHTML = '';
 
- for(let i=0;i<pending.length;i++){
+ for (let i = 0; i < pending.length; i++) {
+  const r = pending[i];
 
-  const r=pending[i];
+  status.textContent =
+   'Käsitellään kuittia ' + (i + 1) + ' / ' + pending.length +
+   ': ' + r.filename;
 
-  status.textContent=
-   'Käsitellään kuittia '+(i+1)+' / '+pending.length+
-   ': '+r.filename;
-
-  try{
-
-   if(!r.blob&&r.storage_path&&cfg.configured){
-    r.blob=await downloadReceiptBlob(cfg,r.storage_path,r.mime);
+  try {
+   if (!r.blob && r.storage_path && cfg.configured) {
+    r.blob = await downloadReceiptBlob(cfg, r.storage_path, r.mime);
    }
 
-   if(!r.blob){
+   if (!r.blob) {
     throw Error('Kuittikuvaa ei löydy paikallisesti eikä Storagesta.');
    }
 
-   if(r.mime&&!r.mime.startsWith('image/')){
+   if (r.mime && !r.mime.startsWith('image/')) {
     throw Error('PDF-tunnistus ei ole vielä käytössä.');
    }
 
-   const recognized=await recognizeReceipt(r);
+   const recognized = await recognizeReceipt(r);
+   const catItems = await categorizeReceipt(recognized);
 
-   const catItems=await categorizeReceipt(recognized);
-
-   const categoryMap=new Map();
-   catItems.forEach(item=>{
-    if(item?.description){
-     categoryMap.set(String(item.description).trim().toLowerCase(),item);
+   const categoryMap = new Map();
+   catItems.forEach(item => {
+    if (item?.description) {
+     categoryMap.set(String(item.description).trim().toLowerCase(), item);
     }
    });
 
-   recognized.items=(recognized.items||[]).map((item,idx)=>{
-    const key=String(item?.description||'').trim().toLowerCase();
-    const match=categoryMap.get(key)||catItems[idx]||null;
+   recognized.items = (recognized.items || []).map((item, idx) => {
+    const key = String(item?.description || '').trim().toLowerCase();
+    const match = categoryMap.get(key) || catItems[idx] || null;
 
     return {
      ...item,
-     category:match?.category||'Muut',
-     reason:match?.reason||'',
-     review_required:match?.review_required!==false
+     category: match?.category || 'Muut',
+     reason: match?.reason || '',
+     review_required: match?.review_required !== false
     };
    });
 
-   r.result=recognized;
-   r.status='done';
-   r.error=null;
-   r.processed=new Date().toISOString();
-   r.approved=false;
+   r.result = recognized;
+   r.status = 'done';
+   r.error = null;
+   r.processed = new Date().toISOString();
+   r.approved = false;
 
-   await put('receipts',r);
-   try{await syncReceiptToSupabase(r);}catch(_){}
+   await put('receipts', r);
+   try { await syncReceiptToSupabase(r); } catch (_) {}
 
-   results.innerHTML+=`
+   results.innerHTML += `
     <div class="receipt">
      <h3>${esc(r.filename)}</h3>
 
      <p>Myyjä:
-     <b>${esc(recognized.merchant||'Ei tunnistettu')}</b></p>
+     <b>${esc(recognized.merchant || 'Ei tunnistettu')}</b></p>
 
-     <p>Päivä: ${esc(recognized.date||'Ei tunnistettu')}</p>
+     <p>Päivä: ${esc(recognized.date || 'Ei tunnistettu')}</p>
 
      <p>Yhteensä:
      <b>${money(recognized.total)}</b></p>
 
      <h4>Ostokset</h4>
 
-     ${(recognized.items||[]).map(item=>`
+     ${(recognized.items || []).map(item => `
       <div class="receipt">
        <b>${esc(item.description)}</b>
        <p>Kategoria: ${esc(item.category)}</p>
        <p>Hinta: ${money(item.total)}</p>
        <p>${esc(item.reason)}</p>
-       ${item.review_required?
-        '<span class="status wait">Tarkistettava</span>':
+       ${item.review_required ?
+        '<span class="status wait">Tarkistettava</span>' :
         '<span class="status good">Luokiteltu</span>'}
       </div>
      `).join('')}
 
-     <button onclick="approveReceipt('${r.id}')">
+     <button type="button" data-action="approve-receipt" data-id="${esc(r.id)}">
      Hyväksy kirjanpitovientiehdotus
      </button>
 
     </div>
    `;
+  } catch (e) {
+   r.status = 'error';
+   r.error = e.message;
 
-  }catch(e){
+   await put('receipts', r);
+   try { await syncReceiptToSupabase(r); } catch (_) {}
 
-   r.status='error';
-   r.error=e.message;
-
-   await put('receipts',r);
-   try{await syncReceiptToSupabase(r);}catch(_){}
-
-   results.innerHTML+=`
+   results.innerHTML += `
     <div class="receipt">
      <b>${esc(r.filename)}</b>
      <p>Virhe: ${esc(e.message)}</p>
@@ -1710,72 +1683,68 @@ async function processReceipts(){
  }
 
  await refresh();
-
- status.textContent='Käsittely valmis. Tarkista tunnistustulokset.';
+ status.textContent = 'Käsittely valmis. Tarkista tunnistustulokset.';
 }
 
 // ==========================================
 // KUITIN HYVÄKSYMINEN
 // ==========================================
 
-async function approveReceipt(id){
+async function approveReceipt(id) {
+ const receipts = await getAll('receipts');
+ const r = receipts.find(x => x.id === id);
 
- const receipts=await getAll('receipts');
-
- const r=receipts.find(x=>x.id===id);
-
- if(!r||!r.result){
+ if (!r || !r.result) {
   alert('Kuitin tunnistustuloksia ei löydy.');
   return;
  }
 
- if(r.approved){
+ if (r.approved) {
   alert('Kuitti on jo hyväksytty.');
   return;
  }
 
- const items=r.result.items||[];
+ const items = r.result.items || [];
 
- const uncertain=items.some(x=>
-  x.review_required||
-  !x.category||
-  x.total==null
+ const uncertain = items.some(x =>
+  x.review_required ||
+  !x.category ||
+  x.total == null
  );
 
- if(uncertain&&!confirm(
+ if (uncertain && !confirm(
   'Kuitissa on epäselviä rivejä. Oletko tarkistanut kaikki tiedot?'
-  )){
+ )) {
   return;
  }
 
- if(!confirm(
+ if (!confirm(
   'Tallennetaanko kirjanpitovientiehdotus?'
-  )){
+ )) {
   return;
  }
 
- const journal={
-  id:crypto.randomUUID(),
-  receiptId:r.id,
-  date:r.result.date||r.created.slice(0,10),
-  description:r.result.merchant||r.filename,
-  amount:Number(r.result.total||0),
+ const journal = {
+  id: crypto.randomUUID(),
+  receiptId: r.id,
+  date: r.result.date || r.created.slice(0, 10),
+  description: r.result.merchant || r.filename,
+  amount: Number(r.result.total || 0),
   items,
-  status:'draft',
-  created:new Date().toISOString()
+  status: 'draft',
+  created: new Date().toISOString()
  };
 
- await put('journal',journal);
- try{await syncRowToSupabase('journal',journal);}catch(_){}
+ await put('journal', journal);
+ try { await syncRowToSupabase('journal', journal); } catch (_) {}
 
- r.approved=true;
- r.status='approved';
+ r.approved = true;
+ r.status = 'approved';
 
- await put('receipts',r);
- try{await syncReceiptToSupabase(r);}catch(_){}
+ await put('receipts', r);
+ try { await syncReceiptToSupabase(r); } catch (_) {}
 
  await refresh();
-
  alert('Kirjanpitovientiehdotus tallennettu.');
 }
 
@@ -1783,93 +1752,85 @@ async function approveReceipt(id){
 // ZIP-VARMUUSKOPIO
 // ==========================================
 
-async function backupAll(){
-
- if(!window.JSZip){
+async function backupAll() {
+ if (!window.JSZip) {
   alert('ZIP-kirjastoa ei saatu ladattua. Tarkista internetyhteys.');
   return;
  }
 
- const status=document.getElementById('backupStatus');
+ const status = document.getElementById('backupStatus');
+ status.textContent = 'Kerätään tietoja...';
 
- status.textContent='Kerätään tietoja...';
+ try {
+  const zip = new JSZip();
 
- try{
+  const receipts = await getAll('receipts');
+  const cryptos = await getAll('crypto');
+  const settings = await getAll('settings');
+  const journal = await getAll('journal');
 
-  const zip=new JSZip();
-
-  const receipts=await getAll('receipts');
-  const cryptos=await getAll('crypto');
-  const settings=await getAll('settings');
-  const journal=await getAll('journal');
-
-  const manifest={
-   application:'Yrityskirjanpito',
-   version:4,
-   created:new Date().toISOString(),
-   receipts:[],
-   crypto:cryptos,
+  const manifest = {
+   application: 'Yrityskirjanpito',
+   version: 4,
+   created: new Date().toISOString(),
+   receipts: [],
+   crypto: cryptos,
    settings,
    journal
   };
 
-  for(let i=0;i<receipts.length;i++){
+  for (let i = 0; i < receipts.length; i++) {
+   const r = receipts[i];
+   const safeName = r.filename.replace(/[^\w.-]/g, '_');
+   const filename = 'receipts/' + r.id + '_' + safeName;
 
-   const r=receipts[i];
-
-   const safeName=r.filename.replace(/[^\w.-]/g,'_');
-
-   const filename='receipts/'+r.id+'_'+safeName;
-
-   if(r.blob){
-    zip.file(filename,r.blob);
+   if (r.blob) {
+    zip.file(filename, r.blob);
    }
 
    manifest.receipts.push({
-    id:r.id,
-    created:r.created,
-    note:r.note,
-    filename:r.filename,
-    mime:r.mime,
-    archiveFile:r.blob?filename:null,
-    storage_path:r.storage_path||null,
-    status:r.status,
-    result:r.result,
-    approved:r.approved,
-    processed:r.processed,
-    error:r.error
+    id: r.id,
+    created: r.created,
+    note: r.note,
+    filename: r.filename,
+    mime: r.mime,
+    archiveFile: r.blob ? filename : null,
+    storage_path: r.storage_path || null,
+    status: r.status,
+    result: r.result,
+    approved: r.approved,
+    processed: r.processed,
+    error: r.error
    });
 
-   status.textContent=
-    'Lisätään kuittia '+(i+1)+' / '+receipts.length;
+   status.textContent =
+    'Lisätään kuittia ' + (i + 1) + ' / ' + receipts.length;
   }
 
   zip.file(
    'manifest.json',
-   JSON.stringify(manifest,null,2)
+   JSON.stringify(manifest, null, 2)
   );
 
-  const blob=await zip.generateAsync({
-   type:'blob',
-   compression:'DEFLATE',
-   compressionOptions:{level:5}
+  const blob = await zip.generateAsync({
+   type: 'blob',
+   compression: 'DEFLATE',
+   compressionOptions: { level: 5 }
   });
 
-  const date=new Date().toISOString().slice(0,10);
+  const date = new Date().toISOString().slice(0, 10);
 
   download(
    blob,
-   'yrityskirjanpito_varmuuskopio_'+date+'.zip'
+   'yrityskirjanpito_varmuuskopio_' + date + '.zip'
   );
 
-  status.textContent=
-   'Varmuuskopio valmis! Kuitteja: '+receipts.length+
-   ', kryptotapahtumia: '+cryptos.length+
-   ', kirjanpitovientejä: '+journal.length+'.';
-
- }catch(e){
-
-  status.textContent='Varmuuskopio epäonnistui: '+e.message;
+  status.textContent =
+   'Varmuuskopio valmis! Kuitteja: ' + receipts.length +
+   ', kryptotapahtumia: ' + cryptos.length +
+   ', kirjanpitovientejä: ' + journal.length + '.';
+ } catch (e) {
+  status.textContent = 'Varmuuskopio epäonnistui: ' + e.message;
  }
 }
 
@@ -1877,58 +1838,55 @@ async function backupAll(){
 // ZIP-PALAUTUS
 // ==========================================
 
-async function restoreAll(){
-
- if(!window.JSZip){
+async function restoreAll() {
+ if (!window.JSZip) {
   alert('ZIP-kirjastoa ei saatu ladattua.');
   return;
  }
 
- const f=document.getElementById('zipFile').files[0];
+ const f = document.getElementById('zipFile').files[0];
 
- if(!f){
+ if (!f) {
   alert('Valitse ensin ZIP-varmuuskopio.');
   return;
  }
 
- if(!confirm(
+ if (!confirm(
   'Palautus korvaa kaikki nykyiset tiedot. Oletko ottanut varmuuskopion?'
-  )){
+ )) {
   return;
  }
 
- try{
+ try {
+  const zip = await JSZip.loadAsync(f);
+  const manifestFile = zip.file('manifest.json');
 
-  const zip=await JSZip.loadAsync(f);
-
-  const manifestFile=zip.file('manifest.json');
-
-  if(!manifestFile){
+  if (!manifestFile) {
    throw Error('manifest.json puuttuu.');
   }
 
-  const manifest=JSON.parse(
+  const manifest = JSON.parse(
    await manifestFile.async('string')
   );
 
-  if(
-   manifest.application!=='Yrityskirjanpito'||
-   manifest.version!==4
-  ){
+  if (
+   manifest.application !== 'Yrityskirjanpito' ||
+   manifest.version !== 4
+  ) {
    throw Error('Väärä varmuuskopion versio.');
   }
 
-  const restored=[];
+  const restored = [];
 
-  for(const r of manifest.receipts||[]){
-   let blob=null;
-   if(r.archiveFile){
-    const entry=zip.file(r.archiveFile);
-    if(entry){
-     blob=await entry.async('blob');
+  for (const r of manifest.receipts || []) {
+   let blob = null;
+   if (r.archiveFile) {
+    const entry = zip.file(r.archiveFile);
+    if (entry) {
+     blob = await entry.async('blob');
     }
    }
-   restored.push({...r,blob});
+   restored.push({ ...r, blob });
   }
 
   await clearStore('receipts');
@@ -1936,24 +1894,20 @@ async function restoreAll(){
   await clearStore('settings');
   await clearStore('journal');
 
-  for(const r of restored)await put('receipts',r);
-  for(const c of manifest.crypto||[])await put('crypto',c);
-  for(const s of manifest.settings||[])await put('settings',s);
-  for(const j of manifest.journal||[])await put('journal',j);
+  for (const r of restored) await put('receipts', r);
+  for (const c of manifest.crypto || []) await put('crypto', c);
+  for (const s of manifest.settings || []) await put('settings', s);
+  for (const j of manifest.journal || []) await put('journal', j);
 
   await loadSupabaseConfigToUI();
   await refresh();
 
   alert(
-   'Palautus onnistui!
-Kuitteja: '+restored.length+
-   '
-Kryptotapahtumia: '+(manifest.crypto||[]).length
+   'Palautus onnistui!\nKuitteja: ' + restored.length +
+   '\nKryptotapahtumia: ' + (manifest.crypto || []).length
   );
-
- }catch(e){
-
-  alert('Palautus epäonnistui: '+e.message);
+ } catch (e) {
+  alert('Palautus epäonnistui: ' + e.message);
  }
 }
 
@@ -1961,15 +1915,14 @@ Kryptotapahtumia: '+(manifest.crypto||[]).length
 // CSV-VIENTI
 // ==========================================
 
-async function exportCSV(){
+async function exportCSV() {
+ const cryptos = await getAll('crypto');
 
- const cryptos=await getAll('crypto');
-
- const rows=[
-  ['Päivä','Pörssi','Tyyppi','Valuutta','Määrä','Euroarvo','Kulu']
+ const rows = [
+  ['Päivä', 'Pörssi', 'Tyyppi', 'Valuutta', 'Määrä', 'Euroarvo', 'Kulu']
  ];
 
- cryptos.forEach(x=>{
+ cryptos.forEach(x => {
   rows.push([
    x.date,
    x.exchange,
@@ -1981,50 +1934,140 @@ async function exportCSV(){
   ]);
  });
 
- const csv='﻿'+rows.map(r=>
-  r.map(v=>
-   '"'+String(v??'').replace(/"/g,'""')+'"'
+ const csv = '\uFEFF' + rows.map(r =>
+  r.map(v =>
+   '"' + String(v ?? '').replace(/"/g, '""') + '"'
   ).join(';')
- ).join('
-');
+ ).join('\r\n');
 
  download(
-  new Blob([csv],{type:'text/csv;charset=utf-8'}),
+  new Blob([csv], { type: 'text/csv;charset=utf-8' }),
   'kryptotapahtumat.csv'
  );
 }
 
 // ==========================================
-// KÄYNNISTYS
+// TAPAHTUMAKUUNTELIJAT JA KÄYNNISTYS
 // ==========================================
 
-async function init(){
+function bindUIEvents() {
+ document.querySelectorAll('nav button[data-page]').forEach(btn => {
+  btn.addEventListener('click', () => page(btn.dataset.page));
+ });
 
- try{
+ document.getElementById('openCameraBtn')?.addEventListener('click', () => {
+  cameraInput?.click();
+ });
 
+ document.getElementById('openGalleryBtn')?.addEventListener('click', () => {
+  galleryInput?.click();
+ });
+
+ document.getElementById('saveReceiptBtn')?.addEventListener('click', () => {
+  saveReceipt().catch(e => alert('Tallennusvirhe: ' + e.message));
+ });
+
+ document.getElementById('clearReceiptBtn')?.addEventListener('click', clearReceiptSelection);
+
+ document.getElementById('saveCryptoBtn')?.addEventListener('click', () => {
+  saveCrypto().catch(e => alert('Kryptovirhe: ' + e.message));
+ });
+
+ document.getElementById('saveSupabaseBtn')?.addEventListener('click', () => {
+  saveSupabaseConfig().catch(e => alert('Asetusvirhe: ' + e.message));
+ });
+
+ document.getElementById('testSupabaseBtn')?.addEventListener('click', () => {
+  testSupabase();
+ });
+
+ document.getElementById('syncSupabaseBtn')?.addEventListener('click', () => {
+  syncWithSupabase();
+ });
+
+ document.getElementById('testOllamaBtn')?.addEventListener('click', () => {
+  testOllama();
+ });
+
+ document.getElementById('processReceiptsBtn')?.addEventListener('click', () => {
+  processReceipts().catch(e => {
+   document.getElementById('processStatus').textContent = 'Käsittelyvirhe: ' + e.message;
+  });
+ });
+
+ document.getElementById('requeueErrorBtn')?.addEventListener('click', () => {
+  requeueErrorReceipts().catch(e => {
+   document.getElementById('processStatus').textContent = 'Palautusvirhe: ' + e.message;
+  });
+ });
+
+ document.getElementById('exportCsvBtn')?.addEventListener('click', () => {
+  exportCSV().catch(e => alert('CSV-virhe: ' + e.message));
+ });
+
+ document.getElementById('printReportBtn')?.addEventListener('click', () => {
+  window.print();
+ });
+
+ document.getElementById('backupZipBtn')?.addEventListener('click', () => {
+  backupAll();
+ });
+
+ document.getElementById('exportJsonBtn')?.addEventListener('click', () => {
+  exportJSON().catch(e => alert('JSON-vientivirhe: ' + e.message));
+ });
+
+ document.getElementById('restoreZipBtn')?.addEventListener('click', () => {
+  restoreAll();
+ });
+
+ document.getElementById('restoreJsonBtn')?.addEventListener('click', () => {
+  restoreJSON();
+ });
+
+ document.addEventListener('click', event => {
+  const btn = event.target.closest('button[data-action]');
+  if (!btn) return;
+  const action = btn.dataset.action;
+  const id = btn.dataset.id;
+  if (!id) return;
+
+  if (action === 'show-receipt') {
+   showReceipt(id).catch(e => alert(e.message));
+  } else if (action === 'remove-receipt') {
+   removeReceipt(id).catch(e => alert(e.message));
+  } else if (action === 'remove-crypto') {
+   removeCrypto(id).catch(e => alert(e.message));
+  } else if (action === 'approve-receipt') {
+   approveReceipt(id).catch(e => alert(e.message));
+  }
+ });
+}
+
+async function init() {
+ bindUIEvents();
+
+ try {
   await openDB();
-
   await loadSupabaseConfigToUI();
-
   await refresh();
 
-  document.getElementById('dbStatus').textContent=
+  document.getElementById('dbStatus').textContent =
    'Paikallinen tietokanta avattu onnistuneesti.';
 
-  const cfg=getSupabaseConfig();
-  if(cfg.configured){
-   syncWithSupabase().catch(()=>{});
+  const cfg = getSupabaseConfig();
+  if (cfg.configured) {
+   syncWithSupabase().catch(() => {});
   }
-
- }catch(e){
-
-  document.getElementById('dbStatus').textContent=
-   'Tietokannan avaaminen epäonnistui: '+e.message;
+ } catch (e) {
+  await loadSupabaseConfigToUI();
+  document.getElementById('dbStatus').textContent =
+   'Tietokannan avaaminen epäonnistui: ' + e.message;
  }
 }
 
 init();
-
 </script>
 </body>
 </html>
+Analysoidaan
