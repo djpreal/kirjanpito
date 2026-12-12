@@ -1240,31 +1240,20 @@ async function showReceipt(id) {
  if (!x) return;
 
  let msg = 'Tiedosto: ' + x.filename;
- msg += '
-Tyyppi: ' + (x.entryType === 'income' ? 'Myyntilasku / Tulo (+)' : 'Ostokuitti / Meno (-)');
- msg += '
-Päivä: ' + x.created;
- msg += '
-Tila: ' + x.status;
- if (x.error) msg += '
-Virhe: ' + x.error;
+ msg += '\nTyyppi: ' + (x.entryType === 'income' ? 'Myyntilasku / Tulo (+)' : 'Ostokuitti / Meno (-)');
+ msg += '\nPäivä: ' + x.created;
+ msg += '\nTila: ' + x.status;
+ if (x.error) msg += '\nVirhe: ' + x.error;
 
  if (x.result) {
-  msg += '
+  msg += '\n\nOsapuoli / Myyjä: ' + (x.result.merchant || '');
+  msg += '\nLoppusumma (verollinen): ' + money(x.result.total);
 
-Osapuoli / Myyjä: ' + (x.result.merchant || '');
-  msg += '
-Loppusumma (verollinen): ' + money(x.result.total);
-
-  msg += '
-
-Rivit:
-';
+  msg += '\n\nRivit:\n';
 
   (x.result.items || []).forEach(i => {
    msg +=
-    '
-' + i.description +
+    '\n' + i.description +
     ' | ' + (i.category || '') +
     ' | ALV ' + normalizeVatRate(i.vat_rate) + '%' +
     ' | ' + money(i.total);
@@ -1347,9 +1336,9 @@ function parseNumberLoose(raw) {
 function detectCsvDelimiter(line) {
  const semi = (line.match(/;/g) || []).length;
  const comma = (line.match(/,/g) || []).length;
- const tab = (line.match(/	/g) || []).length;
+ const tab = (line.match(/\t/g) || []).length;
  if (semi >= comma && semi >= tab && semi > 0) return ';';
- if (tab > comma && tab > 0) return '	';
+ if (tab > comma && tab > 0) return '\t';
  return ',';
 }
 
@@ -1435,10 +1424,8 @@ async function importCryptoCSV() {
  const defaultExchange = document.getElementById('csvDefaultExchange')?.value || 'Binance';
  statusEl.textContent = 'Luetaan CSV-tiedostoa...';
 
- const text = (await file.text()).replace(/^﻿/, '');
- const lines = text.split(/
-?
-/).map(l => l.trim()).filter(Boolean);
+ const text = (await file.text()).replace(/^\uFEFF/, '');
+ const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
  if (lines.length < 2) {
   statusEl.textContent = 'CSV-tiedostossa ei ole riittävästi rivejä.';
   return;
@@ -2948,10 +2935,8 @@ async function restoreAll() {
   await refresh();
 
   alert(
-   'Palautus onnistui!
-Tositteita: ' + restored.length +
-   '
-Kryptotapahtumia: ' + (manifest.crypto || []).length
+   'Palautus onnistui!\nTositteita: ' + restored.length +
+   '\nKryptotapahtumia: ' + (manifest.crypto || []).length
   );
  } catch (e) {
   alert('Palautus epäonnistui: ' + e.message);
@@ -2991,12 +2976,11 @@ async function exportCSV() {
   });
  });
 
- const csv = '﻿' + rows.map(r =>
+ const csv = '\uFEFF' + rows.map(r =>
   r.map(v =>
    '"' + String(v ?? '').replace(/"/g, '""') + '"'
   ).join(';')
- ).join('
-');
+ ).join('\n');
 
  download(
   new Blob([csv], { type: 'text/csv;charset=utf-8' }),
