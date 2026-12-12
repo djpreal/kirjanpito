@@ -185,12 +185,12 @@ Voit valita myös aikaisemmin otetun kuvan kuitista tai laskusta.
 <input
 type="file"
 id="galleryInput"
-accept="image/*,.pdf"
+accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/*,.pdf"
 hidden
 >
 
 <button type="button" class="gallery-button" id="openGalleryBtn">
-🖼️ VALITSE KUVA PUHELIMESTA
+🖼️ VALITSE KUVA GALLERIASTA / TIEDOSTOISTA
 </button>
 
 </div>
@@ -282,11 +282,11 @@ Futures &amp; Perpetual
 </div>
 
 <div class="card">
-<h3>Tuo kryptotapahtumat CSV-tiedostosta</h3>
+<h3>Tuo kryptotapahtumat (CSV, Excel tai PDF)</h3>
 <p class="muted">
-Tukee pörssien CSV-vientejä (esim. päivä/aika, tyyppi/side, valuutta/asset, määrä/amount tai quantity, euroarvo/eur/value, kulu/fee). Voit myös valita oletuspörssin tuonnille.
+Tukee pörssien <b>CSV</b>-, <b>Excel (.xlsx / .xls)</b>- ja <b>PDF</b>-raportteja (esim. päivä/aika, tyyppi/side, valuutta/asset, määrä/amount tai quantity, euroarvo/eur/value, kulu/fee). Voit myös valita oletuspörssin tuonnille.
 </p>
-<label>Oletuspörssi CSV-tuonnille (jos ei sarakeessa)</label>
+<label>Oletuspörssi tuonnille (jos ei sarakeessa tai rivillä)</label>
 <select id="csvDefaultExchange">
 <option>Binance</option>
 <option>MEXC</option>
@@ -295,10 +295,10 @@ Tukee pörssien CSV-vientejä (esim. päivä/aika, tyyppi/side, valuutta/asset, 
 <option>Northcrypto</option>
 <option>Bitstamp</option>
 </select>
-<label>Valitse CSV-tiedosto</label>
-<input type="file" id="cryptoCsvFile" accept=".csv,text/csv">
+<label>Valitse CSV-, Excel- (.xlsx/.xls) tai PDF-tiedosto</label>
+<input type="file" id="cryptoCsvFile" accept=".csv,text/csv,.xlsx,.xls,.ods,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,.pdf,application/pdf">
 <div class="actions">
-<button type="button" id="importCryptoCsvBtn">Tuo CSV-tapahtumat</button>
+<button type="button" id="importCryptoCsvBtn">Tuo kryptotapahtumat</button>
 </div>
 <p id="cryptoCsvStatus" class="muted"></p>
 </div>
@@ -506,6 +506,12 @@ Yrityskirjanpito 2026 · Paikallinen + Supabase
 </footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script type="module">
+ import * as pdfjsLib from 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.0.269/build/pdf.min.mjs';
+ pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.0.269/build/pdf.worker.min.mjs';
+ window.pdfjsLib = pdfjsLib;
+</script>
 
 <script>
 window.addEventListener('error', function(event) {
@@ -1412,28 +1418,12 @@ function normalizeDateFromCsv(rawDate) {
  return new Date().toISOString().slice(0, 10);
 }
 
-async function importCryptoCSV() {
- const fileInput = document.getElementById('cryptoCsvFile');
- const statusEl = document.getElementById('cryptoCsvStatus');
- const file = fileInput?.files?.[0];
- if (!file) {
-  alert('Valitse ensin pörssin CSV-tiedosto.');
-  return;
- }
+function parseRowsToCryptoRecords(rows, defaultExchange) {
+ if (!Array.isArray(rows) || !rows.length) return [];
+ const nonEmpty = rows.filter(r => Array.isArray(r) && r.some(c => String(c ?? '').trim() !== ''));
+ if (!nonEmpty.length) return [];
 
- const defaultExchange = document.getElementById('csvDefaultExchange')?.value || 'Binance';
- statusEl.textContent = 'Luetaan CSV-tiedostoa...';
-
- const text = (await file.text()).replace(/^\uFEFF/, '');
- const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
- if (lines.length < 2) {
-  statusEl.textContent = 'CSV-tiedostossa ei ole riittävästi rivejä.';
-  return;
- }
-
- const delimiter = detectCsvDelimiter(lines[0]);
- const headers = splitCsvLine(lines[0], delimiter).map(h => h.toLowerCase().replace(/[^a-z0-9äöå_ ]/gi, '').trim());
-
+ const headers = nonEmpty[0].map(h => String(h ?? '').toLowerCase().replace(/[^a-z0-9äöå_ ]/gi, '').trim());
  const findCol = (candidates) => {
   for (const cand of candidates) {
    const idx = headers.findIndex(h => h === cand || h.includes(cand));
@@ -1450,10 +1440,12 @@ async function importCryptoCSV() {
  const idxValue = findCol(['eur', 'euro', 'euroarvo', 'value', 'total', 'quote', 'summa', 'proceeds']);
  const idxFee = findCol(['fee', 'kulu', 'commission', 'palkkio']);
 
- let importedCount = 0;
+ const hasHeaderMatch = [idxDate, idxExchange, idxType, idxAsset, idxQty, idxValue, idxFee].some(i => i >= 0);
+ const startRow = hasHeaderMatch ? 1 : 0;
 
- for (let i = 1; i < lines.length; i++) {
-  const cols = splitCsvLine(lines[i], delimiter);
+ const records = [];
+ for (let i = startRow; i < nonEmpty.length; i++) {
+  const cols = nonEmpty[i].map(c => String(c ?? '').trim());
   if (!cols.length || cols.every(c => !c)) continue;
 
   const assetRaw = idxAsset >= 0 ? cols[idxAsset] : '';
@@ -1470,7 +1462,7 @@ async function importCryptoCSV() {
   const exchangeStr = (idxExchange >= 0 && cols[idxExchange]) ? cols[idxExchange] : defaultExchange;
   const dateStr = normalizeDateFromCsv(idxDate >= 0 ? cols[idxDate] : '');
 
-  const record = {
+  records.push({
    id: crypto.randomUUID(),
    exchange: exchangeStr,
    type: typeStr,
@@ -1480,15 +1472,136 @@ async function importCryptoCSV() {
    fee,
    date: dateStr,
    created: new Date().toISOString()
-  };
+  });
+ }
+ return records;
+}
 
+async function extractTextLinesFromPdf(file) {
+ if (!window.pdfjsLib) {
+  throw new Error('PDF-lukijakirjastoa (pdf.js) ei saatu ladattua. Tarkista verkkoyhteys.');
+ }
+ const buf = await file.arrayBuffer();
+ const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+ const lines = [];
+
+ for (let p = 1; p <= pdf.numPages; p++) {
+  const pageObj = await pdf.getPage(p);
+  const content = await pageObj.getTextContent();
+  const byY = new Map();
+
+  for (const item of content.items || []) {
+   const str = String(item.str || '').trim();
+   if (!str) continue;
+   const y = Array.isArray(item.transform) ? Math.round(item.transform[5] / 3) * 3 : p * 1000;
+   const x = Array.isArray(item.transform) ? item.transform[4] : 0;
+   if (!byY.has(y)) byY.set(y, []);
+   byY.get(y).push({ x, str });
+  }
+
+  const sortedY = Array.from(byY.keys()).sort((a, b) => b - a);
+  for (const y of sortedY) {
+   const rowItems = byY.get(y).sort((a, b) => a.x - b.x).map(it => it.str);
+   const joined = rowItems.join(' ').trim();
+   if (joined) lines.push(joined);
+  }
+ }
+ return lines;
+}
+
+function parsePdfLinesToCryptoRecords(lines, defaultExchange) {
+ const records = [];
+ const exchanges = ['Binance', 'MEXC', 'Kraken', 'Coinbase', 'Northcrypto', 'Bitstamp'];
+
+ for (const line of lines) {
+  const dateMatch = line.match(/(\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{4})/);
+  const assetMatch = line.match(/\b(BTC|ETH|SOL|USDT|USDC|ADA|DOT|XRP|LINK|AVAX|MATIC|POL|BNB|LTC|DOGE)\b/i);
+  const numMatches = Array.from(line.matchAll(/-?\d+(?:[.,]\d+)?/g)).map(m => parseNumberLoose(m[0]));
+
+  if (!dateMatch && !assetMatch) continue;
+  if (numMatches.length < 1) continue;
+
+  const matchedEx = exchanges.find(ex => line.toLowerCase().includes(ex.toLowerCase())) || defaultExchange;
+  const asset = assetMatch ? assetMatch[1].toUpperCase() : 'BTC';
+  const dateStr = normalizeDateFromCsv(dateMatch ? dateMatch[1] : '');
+  const typeStr = normalizeTradeTypeFromCsv(line, 1, line);
+
+  const qty = Math.abs(numMatches[0] || 1);
+  const amount = numMatches.length >= 2 ? Math.abs(numMatches[1]) : 0;
+  const fee = numMatches.length >= 3 ? Math.abs(numMatches[2]) : 0;
+
+  if (!qty && !amount && !fee) continue;
+
+  records.push({
+   id: crypto.randomUUID(),
+   exchange: matchedEx,
+   type: typeStr,
+   asset,
+   quantity: qty || 1,
+   amount,
+   fee,
+   date: dateStr,
+   created: new Date().toISOString()
+  });
+ }
+ return records;
+}
+
+async function importCryptoCSV() {
+ const fileInput = document.getElementById('cryptoCsvFile');
+ const statusEl = document.getElementById('cryptoCsvStatus');
+ const file = fileInput?.files?.[0];
+ if (!file) {
+  alert('Valitse ensin pörssin CSV-, Excel- tai PDF-tiedosto.');
+  return;
+ }
+
+ const defaultExchange = document.getElementById('csvDefaultExchange')?.value || 'Binance';
+ statusEl.textContent = 'Luetaan tiedostoa...';
+
+ const lowerName = (file.name || '').toLowerCase();
+ let parsedRecords = [];
+
+ if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls') || lowerName.endsWith('.ods') || file.type.includes('spreadsheet') || file.type.includes('excel')) {
+  if (!window.XLSX) {
+   throw new Error('Excel-kirjastoa (SheetJS) ei saatu ladattua. Tarkista verkkoyhteys.');
+  }
+  const buf = await file.arrayBuffer();
+  const wb = window.XLSX.read(buf, { type: 'array' });
+  for (const sheetName of wb.SheetNames || []) {
+   const sheet = wb.Sheets[sheetName];
+   const aoa = window.XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '' });
+   parsedRecords.push(...parseRowsToCryptoRecords(aoa, defaultExchange));
+  }
+ } else if (lowerName.endsWith('.pdf') || file.type === 'application/pdf') {
+  const lines = await extractTextLinesFromPdf(file);
+  parsedRecords = parsePdfLinesToCryptoRecords(lines, defaultExchange);
+ } else {
+  const text = (await file.text()).replace(/^\uFEFF/, '');
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  if (lines.length < 2) {
+   statusEl.textContent = 'CSV-tiedostossa ei ole riittävästi rivejä.';
+   return;
+  }
+  const delimiter = detectCsvDelimiter(lines[0]);
+  const rows = lines.map(l => splitCsvLine(l, delimiter));
+  parsedRecords = parseRowsToCryptoRecords(rows, defaultExchange);
+ }
+
+ if (!parsedRecords.length) {
+  statusEl.textContent = 'Tiedostosta ei tunnistettu kryptotapahtumarivejä.';
+  return;
+ }
+
+ let importedCount = 0;
+ for (const record of parsedRecords) {
   await put('crypto', record);
   try { await syncRowToSupabase('crypto', record); } catch (_) {}
   importedCount++;
  }
 
  await refresh();
- statusEl.textContent = `Tuotiin ${importedCount} kryptotapahtumaa CSV-tiedostosta.`;
+ statusEl.textContent = `Tuotiin ${importedCount} kryptotapahtumaa tiedostosta (${file.name}).`;
  if (importedCount > 0) {
   alert(`Tuotiin ${importedCount} kryptotapahtumaa.`);
  }
