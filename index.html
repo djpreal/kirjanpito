@@ -1,0 +1,430 @@
+
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yrityskirjanpito</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f5f4;color:#23312d;
+font-family:Arial,sans-serif}
+header{background:#183c32;color:white;padding:22px}
+header h1{margin:0;font-size:23px}
+header p{margin:7px 0 0;color:#c5d8ce}
+nav{display:flex;gap:7px;flex-wrap:wrap;padding:12px;
+background:white;position:sticky;top:0;z-index:5}
+button,.btn{border:0;border-radius:8px;padding:11px 15px;
+background:#246b52;color:white;cursor:pointer;font-size:14px}
+button.secondary{background:#e5eee9;color:#244b3b}
+button.danger{background:#a43b3b}
+button:hover{opacity:.85}
+main{max-width:1150px;margin:auto;padding:18px}
+.page{display:none}
+.page.active{display:block}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:13px}
+.card{background:white;border-radius:12px;padding:18px;
+box-shadow:0 2px 8px #0000000a;margin-bottom:14px}
+.card h3{margin-top:0}
+.big{font-size:27px;font-weight:bold;color:#246b52}
+label{display:block;margin:12px 0 5px;font-weight:bold;font-size:13px}
+input,select{width:100%;padding:11px;border:1px solid #ccd7d1;
+border-radius:7px;background:white}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:10px;border-bottom:1px solid #e6ece8}
+th{background:#f3f7f4}
+.tablewrap{overflow-x:auto}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.muted{color:#718078;font-size:13px}
+#receiptImage{max-width:200px;display:block;margin-top:10px}
+footer{text-align:center;padding:25px;color:#77847d;font-size:12px}
+@media(max-width:600px){
+ main{padding:10px}
+ nav button{flex:1}
+ table{min-width:550px}
+}
+</style>
+</head>
+<body>
+
+<header>
+<h1>Yrityskirjanpito</h1>
+<p>Osakeyhtiön taloushallinto · 2026</p>
+</header>
+
+<nav>
+<button onclick="showPage('home')">Etusivu</button>
+<button onclick="showPage('receipts')">Kuitit</button>
+<button onclick="showPage('crypto')">Kryptot</button>
+<button onclick="showPage('reports')">Raportit</button>
+<button onclick="showPage('backup')">Varmuuskopio</button>
+</nav>
+
+<main>
+
+<section id="home" class="page active">
+<h2>Yrityksen yhteenveto</h2>
+<div class="grid">
+<div class="card">
+<div class="muted">Kulut yhteensä</div>
+<div class="big" id="totalExpenses">0,00 €</div>
+</div>
+<div class="card">
+<div class="muted">Kryptotapahtumia</div>
+<div class="big" id="cryptoCount">0</div>
+</div>
+<div class="card">
+<div class="muted">Kuitteja</div>
+<div class="big" id="receiptCount">0</div>
+</div>
+<div class="card">
+<div class="muted">Kryptojen tapahtumien euromäärä</div>
+<div class="big" id="cryptoTotal">0,00 €</div>
+</div>
+</div>
+<div class="card">
+<h3>Viimeisimmät tapahtumat</h3>
+<div id="recent" class="muted">Ei tapahtumia.</div>
+</div>
+</section>
+
+<section id="receipts" class="page">
+<h2>Kuittien hallinta</h2>
+<div class="card">
+<h3>Lisää uusi kuitti</h3>
+<label>Kuittikuva tai PDF</label>
+<input type="file" id="receiptFile" accept="image/*,.pdf">
+<img id="receiptImage" hidden>
+<label>Päivämäärä</label>
+<input type="date" id="receiptDate">
+<label>Myyjä</label>
+<input id="merchant" placeholder="Esim. Neste">
+<label>Tuote tai ostos</label>
+<input id="product" placeholder="Esim. Diesel">
+<label>Kululuokka</label>
+<select id="category">
+<option>Bensiini ja polttoaine</option>
+<option>Työkalut</option>
+<option>Ruoka</option>
+<option>Työvaatteet</option>
+<option>Autokulut</option>
+<option>Tarvikkeet</option>
+<option>Puhelin ja internet</option>
+<option>Muut kulut</option>
+</select>
+<label>Summa (€)</label>
+<input type="number" id="amount" step="0.01">
+<label>ALV-prosentti</label>
+<select id="vat">
+<option value="25.5">25,5 %</option>
+<option value="13.5">13,5 %</option>
+<option value="10">10 %</option>
+<option value="0">0 %</option>
+</select>
+<button onclick="addReceipt()">Tallenna kuitti</button>
+<p class="muted">Tässä versiossa tuotteet lisätään käsin. Automaattinen kuittien lukeminen lisätään myöhemmin.</p>
+</div>
+
+<div class="card">
+<h3>Kuitit ja ostot</h3>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Päivä</th><th>Myyjä</th><th>Tuote</th>
+<th>Luokka</th><th>Summa</th><th></th></tr></thead>
+<tbody id="receiptRows"></tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section id="crypto" class="page">
+<h2>Kryptokirjanpito</h2>
+<div class="card">
+<h3>Lisää kryptotapahtuma</h3>
+<label>Pörssi</label>
+<select id="exchange">
+<option>Binance</option>
+<option>MEXC</option>
+<option>Kraken</option>
+<option>Coinbase</option>
+<option>Northcrypto</option>
+<option>Bitstamp</option>
+</select>
+<label>Tapahtumatyyppi</label>
+<select id="tradeType">
+<option>Spot osto</option>
+<option>Spot myynti</option>
+<option>Futures avaus</option>
+<option>Futures sulkeminen</option>
+<option>Perpetual avaus</option>
+<option>Perpetual sulkeminen</option>
+<option>Funding fee</option>
+<option>Siirto</option>
+</select>
+<label>Kryptovaluutta</label>
+<input id="asset" placeholder="BTC, ETH, USDT...">
+<label>Määrä</label>
+<input type="number" id="quantity" step="0.00000001">
+<label>Euroarvo</label>
+<input type="number" id="cryptoAmount" step="0.01">
+<label>Kaupankäyntikulu (€)</label>
+<input type="number" id="fee" step="0.01" value="0">
+<label>Päivämäärä</label>
+<input type="date" id="cryptoDate">
+<button onclick="addCrypto()">Tallenna tapahtuma</button>
+</div>
+
+<div class="card">
+<h3>Kryptotapahtumat</h3>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Päivä</th><th>Pörssi</th><th>Tyyppi</th>
+<th>Valuutta</th><th>Määrä</th><th>Euroarvo</th><th></th></tr></thead>
+<tbody id="cryptoRows"></tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section id="reports" class="page">
+<h2>Raportit</h2>
+<div class="card">
+<h3>Kulut luokittain</h3>
+<div id="categoryReport"></div>
+</div>
+<div class="card">
+<h3>Kryptotapahtumien yhteenveto</h3>
+<div id="cryptoReport"></div>
+</div>
+<div class="actions">
+<button onclick="exportCSV()">Vie CSV</button>
+<button onclick="exportExcel()">Vie Excel</button>
+<button onclick="window.print()" class="secondary">Tulosta / PDF</button>
+</div>
+</section>
+
+<section id="backup" class="page">
+<h2>Tietojen varmuuskopiointi</h2>
+<div class="card">
+<h3>Varmuuskopioi kaikki</h3>
+<p>Vie kaikki ohjelmaan tallennetut kuitit ja kryptotapahtumat JSON-tiedostoon.</p>
+<button onclick="backup()">Lataa täydellinen JSON-varmuuskopio</button>
+</div>
+<div class="card">
+<h3>Palauta varmuuskopio</h3>
+<p>Valitse aikaisemmin tallennettu JSON-varmuuskopio.</p>
+<input type="file" id="restoreFile" accept=".json">
+<button onclick="restore()">Palauta tiedot</button>
+<p class="muted">Palautus korvaa nykyiset ohjelman tiedot. Tee ensin varmuuskopio.</p>
+</div>
+<div class="card">
+<h3>Tietojen tallennus</h3>
+<p id="storageStatus" class="muted">Tallennus selaimen paikalliseen muistiin.</p>
+<button class="secondary" onclick="clearData()">Tyhjennä kaikki tiedot</button>
+</div>
+</section>
+
+</main>
+<footer>Yrityskirjanpito · Testiversio 0.1 · 2026</footer>
+
+<script>
+const KEY='yrityskirjanpito_v01';
+
+let data={receipts:[],crypto:[]};
+
+function load(){
+ try{
+  const saved=localStorage.getItem(KEY);
+  if(saved)data=JSON.parse(saved);
+ }catch(e){alert('Tietojen lukeminen epäonnistui');}
+ render();
+}
+
+function save(){
+ localStorage.setItem(KEY,JSON.stringify(data));
+ render();
+}
+
+function showPage(id){
+ document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+ document.getElementById(id).classList.add('active');
+ render();
+}
+
+function money(n){
+ return Number(n||0).toLocaleString('fi-FI',
+ {minimumFractionDigits:2,maximumFractionDigits:2})+' €';
+}
+
+function addReceipt(){
+ const amount=Number(document.getElementById('amount').value);
+ const merchant=document.getElementById('merchant').value.trim();
+ const product=document.getElementById('product').value.trim();
+ if(!amount||!merchant||!product){
+  alert('Täytä myyjä, tuote ja summa');return;
+ }
+ data.receipts.push({
+  id:crypto.randomUUID(),
+  date:document.getElementById('receiptDate').value,
+  merchant,product,
+  category:document.getElementById('category').value,
+  amount,
+  vat:Number(document.getElementById('vat').value)
+ });
+ save();
+ document.getElementById('merchant').value='';
+ document.getElementById('product').value='';
+ document.getElementById('amount').value='';
+ alert('Kuitti tallennettu');
+}
+
+function addCrypto(){
+ const asset=document.getElementById('asset').value.trim().toUpperCase();
+ const quantity=Number(document.getElementById('quantity').value);
+ const amount=Number(document.getElementById('cryptoAmount').value);
+ if(!asset||!quantity||!amount){
+  alert('Täytä valuutta, määrä ja euroarvo');return;
+ }
+ data.crypto.push({
+  id:crypto.randomUUID(),
+  exchange:document.getElementById('exchange').value,
+  type:document.getElementById('tradeType').value,
+  asset,quantity,amount,
+  fee:Number(document.getElementById('fee').value||0),
+  date:document.getElementById('cryptoDate').value
+ });
+ save();
+ document.getElementById('asset').value='';
+ document.getElementById('quantity').value='';
+ document.getElementById('cryptoAmount').value='';
+ alert('Kryptotapahtuma tallennettu');
+}
+
+function removeItem(type,id){
+ if(!confirm('Poistetaanko tapahtuma?'))return;
+ data[type]=data[type].filter(x=>x.id!==id);
+ save();
+}
+
+function render(){
+ document.getElementById('totalExpenses').textContent=
+ money(data.receipts.reduce((s,x)=>s+x.amount,0));
+ document.getElementById('cryptoCount').textContent=data.crypto.length;
+ document.getElementById('receiptCount').textContent=data.receipts.length;
+ document.getElementById('cryptoTotal').textContent=
+ money(data.crypto.reduce((s,x)=>s+x.amount,0));
+
+ document.getElementById('receiptRows').innerHTML=
+ data.receipts.map(x=>`<tr>
+ <td>${esc(x.date)}</td><td>${esc(x.merchant)}</td>
+ <td>${esc(x.product)}</td><td>${esc(x.category)}</td>
+ <td>${money(x.amount)}</td>
+ <td><button class="danger" onclick="removeItem('receipts','${x.id}')">Poista</button></td>
+ </tr>`).join('');
+
+ document.getElementById('cryptoRows').innerHTML=
+ data.crypto.map(x=>`<tr>
+ <td>${esc(x.date)}</td><td>${esc(x.exchange)}</td>
+ <td>${esc(x.type)}</td><td>${esc(x.asset)}</td>
+ <td>${x.quantity}</td><td>${money(x.amount)}</td>
+ <td><button class="danger" onclick="removeItem('crypto','${x.id}')">Poista</button></td>
+ </tr>`).join('');
+
+ const categories={};
+ data.receipts.forEach(x=>{
+ categories[x.category]=(categories[x.category]||0)+x.amount;
+ });
+ document.getElementById('categoryReport').innerHTML=
+ Object.entries(categories).map(([k,v])=>
+ `<p>${esc(k)}: <b>${money(v)}</b></p>`).join('')||'Ei kuluja';
+
+ document.getElementById('cryptoReport').innerHTML=
+ data.crypto.map(x=>`<p>${esc(x.exchange)} – ${esc(x.type)} – ${esc(x.asset)}: ${money(x.amount)}</p>`).join('')||'Ei tapahtumia';
+
+ document.getElementById('recent').innerHTML=
+ [...data.receipts.map(x=>x.merchant+' – '+money(x.amount)),
+ ...data.crypto.map(x=>x.exchange+' – '+x.asset+' – '+money(x.amount))]
+ .slice(-8).reverse().map(esc).join('<br>')||'Ei tapahtumia';
+}
+
+function esc(s){
+ return String(s??'').replace(/[&<>"']/g,c=>({
+ '&':'&amp;','<':'&lt;','>':'&gt;',
+ '"':'&quot;',"'":'&#39;'
+ }[c]));
+}
+
+function download(content,name,type){
+ const blob=new Blob([content],{type});
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(blob);
+ a.download=name;a.click();
+ URL.revokeObjectURL(a.href);
+}
+
+function backup(){
+ download(JSON.stringify({
+  version:1,
+  created:new Date().toISOString(),
+  data
+ },null,2),'yrityskirjanpito-varmuuskopio.json','application/json');
+}
+
+function restore(){
+ const file=document.getElementById('restoreFile').files[0];
+ if(!file){alert('Valitse JSON-tiedosto');return;}
+ const reader=new FileReader();
+ reader.onload=()=>{
+ try{
+  const parsed=JSON.parse(reader.result);
+  if(!parsed.data||!Array.isArray(parsed.data.receipts)||
+  !Array.isArray(parsed.data.crypto))throw Error();
+  if(!confirm('Korvataanko nykyiset tiedot varmuuskopiolla?'))return;
+  data=parsed.data;save();alert('Palautus onnistui');
+ }catch(e){alert('Virheellinen varmuuskopio');}
+ };
+ reader.readAsText(file);
+}
+
+function exportCSV(){
+ const rows=[['Päivä','Pörssi','Tyyppi','Valuutta','Määrä','Euroarvo','Kulu']];
+ data.crypto.forEach(x=>rows.push([
+ x.date,x.exchange,x.type,x.asset,x.quantity,x.amount,x.fee
+ ]));
+ const csv='\uFEFF'+rows.map(r=>r.map(v=>
+ '"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');
+ download(csv,'kryptotapahtumat.csv','text/csv;charset=utf-8');
+}
+
+function exportExcel(){
+ const rows=[
+ ['KUITIT'],['Päivä','Myyjä','Tuote','Luokka','Summa','ALV %'],
+ ...data.receipts.map(x=>[x.date,x.merchant,x.product,x.category,x.amount,x.vat]),
+ [],
+ ['KRYPTOT'],['Päivä','Pörssi','Tyyppi','Valuutta','Määrä','Euroarvo','Kulu'],
+ ...data.crypto.map(x=>[x.date,x.exchange,x.type,x.asset,x.quantity,x.amount,x.fee])
+ ];
+ const csv='\uFEFF'+rows.map(r=>r.map(v=>
+ '"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');
+ download(csv,'yrityksen-raportti.xls','application/vnd.ms-excel');
+}
+
+function clearData(){
+ if(!confirm('Poistetaanko kaikki tiedot pysyvästi tästä selaimesta?'))return;
+ data={receipts:[],crypto:[]};save();
+}
+
+const fileInput=document.getElementById('receiptFile');
+fileInput.addEventListener('change',()=>{
+ const f=fileInput.files[0];
+ if(!f)return;
+ if(f.type.startsWith('image/')){
+  const img=document.getElementById('receiptImage');
+  img.src=URL.createObjectURL(f);img.hidden=false;
+ }
+});
+
+load();
+</script>
+</body>
+</html>
