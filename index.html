@@ -1254,35 +1254,7 @@ async function removeReceipt(id) {
 
 async function showReceipt(id) {
  const all = await getAll('receipts');
- const x = all.find(r => r.id === id);
-
- if (!x) return;
-
- let msg = 'Tiedosto: ' + x.filename;
- msg += '\nTyyppi: ' + (x.entryType === 'income' ? 'Myyntilasku / Tulo (+)' : 'Ostokuitti / Meno (-)');
- msg += '\nPäivä: ' + x.created;
- msg += '\nTila: ' + x.status;
- if (x.error) msg += '\nVirhe: ' + x.error;
-
- if (x.result) {
-  msg += '\n\nOsapuoli / Myyjä: ' + (x.result.merchant || '');
-  msg += '\nLoppusumma (verollinen): ' + money(x.result.total);
-
-  msg += '\n\nRivit:\n';
-
-  (x.result.items || []).forEach(i => {
-   msg +=
-    '\n' + i.description +
-    ' | ' + (i.category || '') +
-    ' | ALV ' + normalizeVatRate(i.vat_rate) + '%' +
-    ' | ' + money(i.total);
-  });
- }
-
- alert(msg);
-}
-
-// ==========================================
+ const x = all.find(r => r.id === id);// ==========================================
 // KRYPTOTAPAHTUMAT (KORJATTU LASKENTA, PAREITTAIN ERITTELY & POISTOT)
 // ==========================================
 
@@ -1450,9 +1422,9 @@ function parseNumberLoose(raw) {
 function detectCsvDelimiter(line) {
  const semi = (line.match(/;/g) || []).length;
  const comma = (line.match(/,/g) || []).length;
- const tab = (line.match(/	/g) || []).length;
+ const tab = (line.match(/\t/g) || []).length;
  if (semi >= comma && semi >= tab && semi > 0) return ';';
- if (tab > comma && tab > 0) return '	';
+ if (tab > comma && tab > 0) return '\t';
  return ',';
 }
 
@@ -1675,8 +1647,8 @@ function parsePdfLinesToCryptoRecords(lines, defaultExchange) {
   }
 
   const dateMatch = line.match(/(\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{4})/);
-  const pairMatch = line.match(/ ([A-Z]{2,10}(?:USDT|USDC|BUSD|EUR|USD)) /i);
-  const assetMatch = line.match(/ (BTC|ETH|SOL|USDT|USDC|ADA|DOT|XRP|LINK|AVAX|MATIC|POL|BNB|LTC|DOGE) /i);
+  const pairMatch = line.match(/\b([A-Z]{2,10}(?:USDT|USDC|BUSD|EUR|USD))\b/i);
+  const assetMatch = line.match(/\b(BTC|ETH|SOL|USDT|USDC|ADA|DOT|XRP|LINK|AVAX|MATIC|POL|BNB|LTC|DOGE)\b/i);
   const numMatches = Array.from(line.matchAll(/-?\d+(?:[.,]\d+)?/g)).map(m => parseNumberLoose(m[0]));
 
   if (!dateMatch && !pairMatch && !assetMatch) continue;
@@ -1744,10 +1716,8 @@ async function importCryptoCSV() {
   const lines = await extractTextLinesFromPdf(file);
   parsedRecords = parsePdfLinesToCryptoRecords(lines, defaultExchange);
  } else {
-  const text = (await file.text()).replace(/^﻿/, '');
-  const lines = text.split(/
-?
-/).map(l => l.trim()).filter(Boolean);
+  const text = (await file.text()).replace(/^\uFEFF/, '');
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   if (lines.length < 2) {
    statusEl.textContent = 'CSV-tiedostossa ei ole riittävästi rivejä.';
    return;
@@ -1776,11 +1746,6 @@ async function importCryptoCSV() {
  }
 }
 
-/**
- * Laskee toteutuneet voitot (+), tappiot (-) ja kulut kryptokohtaisesti (BTC, ETH, SOL jne.)
- * sekä parikohtaisesti. Jos rivillä on suora Closing PNL (kuten MEXC Futures -sulkemisriveillä),
- * hyödynnetään sitä suoraan; muuten lasketaan FIFO:lla.
- */
 function calculateCryptoFifo(cryptos) {
  const list = [...(cryptos || [])].sort((a, b) =>
   `${a.date || ''} ${a.time || ''}`.localeCompare(`${b.date || ''} ${b.time || ''}`)
@@ -1791,7 +1756,7 @@ function calculateCryptoFifo(cryptos) {
  const pairStatsMap = new Map();
 
  let realizedGains = 0;
- let realizedLosses = 0; // negatiivinen luku tai 0
+ let realizedLosses = 0;
  let grossPnl = 0;
  let totalFees = 0;
 
