@@ -123,7 +123,7 @@ Odottaa käsittelyä
 
 <p>
 Avaa puhelimen kamera ja kuvaa kuitti.
-Kuva tallennetaan paikalliseen muistiin ja synkronoidaan Supabaseen.
+Kuva pakataan automaattisesti, tallennetaan paikalliseen muistiin ja synkronoidaan Supabaseen.
 </p>
 
 <input
@@ -184,7 +184,7 @@ Tyhjennä valinta
 </div>
 
 <p class="muted">
-Kuva tallennetaan puhelimen selaimen paikalliseen tietokantaan ja lähetetään Supabaseen, kun yhteys on määritetty.
+Kuva pakataan automaattisesti, tallennetaan selaimen paikalliseen tietokantaan ja lähetetään Supabaseen, kun yhteys on määritetty.
 </p>
 </div>
 
@@ -303,9 +303,14 @@ Kuva tallennetaan puhelimen selaimen paikalliseen tietokantaan ja lähetetään 
 
 <div class="card">
 <h3>Käsittele kuitit</h3>
+<div class="actions">
 <button onclick="processReceipts()">
-Käsittele odottavat kuitit
+Käsittele odottavat ja virheelliset kuitit
 </button>
+<button class="secondary" onclick="requeueErrorReceipts()">
+Palauta virheelliset odottaviksi
+</button>
+</div>
 <p id="processStatus" class="muted"></p>
 </div>
 
@@ -511,6 +516,77 @@ function download(blob,name){
 }
 
 // ==========================================
+// KUVAN PAKKAUS (PIENENTÄÄ KOKOA JA MUUNTAA JPEG-MUOTOON)
+// ==========================================
+
+async function loadImageSource(blob){
+ if(typeof createImageBitmap==='function'){
+  try{
+   return await createImageBitmap(blob);
+  }catch(_){}
+ }
+
+ return await new Promise((resolve,reject)=>{
+  const url=URL.createObjectURL(blob);
+  const img=new Image();
+  img.onload=()=>{
+   URL.revokeObjectURL(url);
+   resolve(img);
+  };
+  img.onerror=err=>{
+   URL.revokeObjectURL(url);
+   reject(err||new Error('Kuvan lataaminen epäonnistui.'));
+  };
+  img.src=url;
+ });
+}
+
+async function compressImageFile(file,maxWidth=1400,quality=0.80){
+ if(!file||!file.type||!file.type.startsWith('image/')){
+  return file;
+ }
+
+ const source=await loadImageSource(file);
+ const srcWidth=source.width||source.naturalWidth||maxWidth;
+ const srcHeight=source.height||source.naturalHeight||maxWidth;
+
+ const scale=srcWidth>maxWidth?(maxWidth/srcWidth):1;
+ const width=Math.max(1,Math.round(srcWidth*scale));
+ const height=Math.max(1,Math.round(srcHeight*scale));
+
+ const canvas=document.createElement('canvas');
+ canvas.width=width;
+ canvas.height=height;
+
+ const ctx=canvas.getContext('2d');
+ ctx.fillStyle='#ffffff';
+ ctx.fillRect(0,0,width,height);
+ ctx.drawImage(source,0,0,width,height);
+
+ if(typeof source.close==='function'){
+  source.close();
+ }
+
+ const compressedBlob=await new Promise((resolve,reject)=>{
+  canvas.toBlob(
+   b=>b?resolve(b):reject(new Error('Kuvan pakkaus epäonnistui.')),
+   'image/jpeg',
+   quality
+  );
+ });
+
+ const baseName=(file.name||'kuitti').replace(/\.[^.]+$/,'');
+ if(compressedBlob.size<file.size||file.type!=='image/jpeg'){
+  return new File([compressedBlob],baseName+'.jpg',{
+   type:'image/jpeg',
+   lastModified:Date.now()
+  });
+ }
+
+ return file;
+}
+
+// ==========================================
 // SUPABASE-APUFUNKTIOT
 // ==========================================
 
@@ -590,7 +666,7 @@ async function testSupabase(){
 }
 
 function receiptStoragePath(record){
- const safe=(record.filename||'kuitti').replace(/[^\w.-]/g,'_');
+ const safe=(record.filename||'kuitti.jpg').replace(/[^\w.-]/g,'_');
  return record.id+'/'+safe;
 }
 
@@ -602,7 +678,7 @@ async function uploadReceiptBlob(cfg,record){
   {
    method:'POST',
    headers:sbHeaders(cfg,{
-    'Content-Type':record.mime||'application/octet-stream',
+    'Content-Type':record.mime||'image/jpeg',
     'x-upsert':'true'
    }),
    body:record.blob
@@ -746,7 +822,7 @@ const galleryInput=document.getElementById('galleryInput');
 cameraInput.addEventListener('change',handleReceiptSelection);
 galleryInput.addEventListener('change',handleReceiptSelection);
 
-function handleReceiptSelection(event){
+async function handleReceiptSelection(event){
 
  const file=event.target.files?.[0];
 
@@ -758,11 +834,20 @@ function handleReceiptSelection(event){
   return;
  }
 
- selectedReceiptFile=file;
+ let chosenFile=file;
+ if(file.type.startsWith('image/')){
+  try{
+   chosenFile=await compressImageFile(file,1600,0.82);
+  }catch(_){
+   chosenFile=file;
+  }
+ }
+
+ selectedReceiptFile=chosenFile;
 
  document.getElementById('selectedFile').textContent=
-  'Valittu tiedosto: '+file.name+
-  ' ('+(file.size/1024).toFixed(0)+' kt)';
+  'Valittu tiedosto: '+chosenFile.name+
+  ' ('+(chosenFile.size/1024).toFixed(0)+' kt)';
 
  const preview=document.getElementById('preview');
 
@@ -771,8 +856,8 @@ function handleReceiptSelection(event){
   previewURL=null;
  }
 
- if(file.type.startsWith('image/')){
-  previewURL=URL.createObjectURL(file);
+ if(chosenFile.type.startsWith('image/')){
+  previewURL=URL.createObjectURL(chosenFile);
   preview.src=previewURL;
   preview.hidden=false;
  }else{
@@ -810,19 +895,28 @@ function clearReceiptSelection(){
 
 async function saveReceipt(){
 
- const f=selectedReceiptFile;
+ const rawFile=selectedReceiptFile;
 
- if(!f){
+ if(!rawFile){
   alert('Ota kuva kuitista tai valitse kuva puhelimesta.');
   return;
+ }
+
+ let f=rawFile;
+ if(rawFile.type.startsWith('image/')){
+  try{
+   f=await compressImageFile(rawFile,1600,0.82);
+  }catch(_){
+   f=rawFile;
+  }
  }
 
  const record={
   id:crypto.randomUUID(),
   created:new Date().toISOString(),
   note:document.getElementById('receiptNote').value,
-  filename:f.name||'kuitti',
-  mime:f.type,
+  filename:f.name||'kuitti.jpg',
+  mime:f.type||'image/jpeg',
   blob:f,
   status:'pending',
   result:null,
@@ -838,7 +932,7 @@ async function saveReceipt(){
   if(cfg.configured){
    try{
     await syncReceiptToSupabase(record);
-    cloudMsg=' Ja ladattu Supabaseen.';
+    cloudMsg=' Ja ladattu Supabaseen ('+(f.size/1024).toFixed(0)+' kt).';
    }catch(syncErr){
     cloudMsg=' (Paikallisesti tallennettu, Supabase-siirto: '+syncErr.message+')';
    }
@@ -891,18 +985,29 @@ async function showReceipt(id){
  if(!x)return;
 
  let msg='Tiedosto: '+x.filename;
- msg+='\nPäivä: '+x.created;
- msg+='\nTila: '+x.status;
+ msg+='
+Päivä: '+x.created;
+ msg+='
+Tila: '+x.status;
+ if(x.error)msg+='
+Virhe: '+x.error;
 
  if(x.result){
-  msg+='\n\nMyyjä: '+(x.result.merchant||'');
-  msg+='\nLoppusumma: '+money(x.result.total);
+  msg+='
 
-  msg+='\n\nOstokset:\n';
+Myyjä: '+(x.result.merchant||'');
+  msg+='
+Loppusumma: '+money(x.result.total);
+
+  msg+='
+
+Ostokset:
+';
 
   (x.result.items||[]).forEach(i=>{
    msg+=
-    '\n'+i.description+
+    '
+'+i.description+
     ' | '+i.category+
     ' | '+money(i.total);
   });
@@ -985,7 +1090,7 @@ async function refresh(){
  document.getElementById('countCrypto').textContent=cryptos.length;
 
  document.getElementById('pending').textContent=
-  receipts.filter(x=>x.status==='pending').length;
+  receipts.filter(x=>x.status==='pending'||x.status==='error').length;
 
  document.getElementById('totalExpenses').textContent=
   money(receipts.reduce((s,x)=>s+Number(x.result?.total||0),0));
@@ -1004,8 +1109,10 @@ async function refresh(){
    <p class="muted">${esc(x.note||'Ei lisätietoja')}</p>
 
    <span class="status ${
-    x.status==='done'?'good':'wait'
+    x.status==='done'||x.status==='approved'?'good':'wait'
    }">${esc(x.status)}</span>
+
+   ${x.error?`<p class="muted">Virhe: ${esc(x.error)}</p>`:''}
 
    ${x.result?`
     <p>Myyjä: ${esc(x.result.merchant||'Ei tunnistettu')}</p>
@@ -1255,13 +1362,30 @@ function fileBase64(blob){
   const reader=new FileReader();
 
   reader.onload=()=>{
-   resolve(reader.result.split(',')[1]);
+   const res=String(reader.result||'');
+   const idx=res.indexOf(',');
+   resolve(idx>=0?res.slice(idx+1):res);
   };
 
   reader.onerror=reject;
 
   reader.readAsDataURL(blob);
  });
+}
+
+function parseJsonLoose(rawText){
+ let clean=String(rawText||'').trim();
+ clean=clean.replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/i,'').trim();
+ try{
+  return JSON.parse(clean);
+ }catch(_){
+  const start=clean.indexOf('{');
+  const end=clean.lastIndexOf('}');
+  if(start>=0&&end>start){
+   return JSON.parse(clean.slice(start,end+1));
+  }
+  throw new Error('Malli ei palauttanut kelvollista JSON-muotoa.');
+ }
 }
 
 // ==========================================
@@ -1272,7 +1396,18 @@ async function recognizeReceipt(receipt){
 
  const c=ollamaConfig();
 
- const encoded=await fileBase64(receipt.blob);
+ const jpegFile=await compressImageFile(
+  new File([receipt.blob],receipt.filename||'kuitti.jpg',{
+   type:receipt.blob.type||'image/jpeg'
+  }),
+  1280,
+  0.78
+ );
+
+ const encoded=await fileBase64(jpegFile);
+ if(!encoded){
+  throw new Error('Kuvadata on tyhjä.');
+ }
 
  const prompt=`
 Lue kuvassa oleva suomalainen ostokuitti.
@@ -1326,12 +1461,21 @@ OHJEET:
  });
 
  if(!response.ok){
-  throw Error('Kuvantunnistus epäonnistui: HTTP '+response.status);
+  const errText=await response.text().catch(()=>'');
+  throw Error('Kuvantunnistus epäonnistui: HTTP '+response.status+(errText?' – '+errText:''));
  }
 
  const answer=await response.json();
-
- return JSON.parse(answer.message.content);
+ const parsed=parseJsonLoose(answer?.message?.content);
+ return {
+  merchant:parsed?.merchant||null,
+  date:parsed?.date||null,
+  total:parsed?.total!=null?Number(parsed.total):null,
+  vat_total:parsed?.vat_total!=null?Number(parsed.vat_total):null,
+  currency:parsed?.currency||'EUR',
+  items:Array.isArray(parsed?.items)?parsed.items:[],
+  notes:parsed?.notes||''
+ };
 }
 
 // ==========================================
@@ -1406,12 +1550,27 @@ ${JSON.stringify(result.items||[])}
  });
 
  if(!response.ok){
-  throw Error('Luokittelu epäonnistui: HTTP '+response.status);
+  const errText=await response.text().catch(()=>'');
+  throw Error('Luokittelu epäonnistui: HTTP '+response.status+(errText?' – '+errText:''));
  }
 
  const answer=await response.json();
+ const parsed=parseJsonLoose(answer?.message?.content);
+ return Array.isArray(parsed?.items)?parsed.items:[];
+}
 
- return JSON.parse(answer.message.content);
+async function requeueErrorReceipts(){
+ const status=document.getElementById('processStatus');
+ const all=await getAll('receipts');
+ const errors=all.filter(x=>x.status==='error');
+ for(const r of errors){
+  r.status='pending';
+  r.error=null;
+  await put('receipts',r);
+  try{await syncReceiptToSupabase(r);}catch(_){}
+ }
+ await refresh();
+ status.textContent='Palautettiin '+errors.length+' virheellistä kuittia odottaviksi.';
 }
 
 // ==========================================
@@ -1430,10 +1589,10 @@ async function processReceipts(){
 
  const all=await getAll('receipts');
 
- const pending=all.filter(x=>x.status==='pending');
+ const pending=all.filter(x=>x.status==='pending'||x.status==='error');
 
  if(!pending.length){
-  status.textContent='Ei odottavia kuitteja.';
+  status.textContent='Ei odottavia tai virheellisiä kuitteja.';
   return;
  }
 
@@ -1464,23 +1623,24 @@ async function processReceipts(){
     throw Error('Kuittikuvaa ei löydy paikallisesti eikä Storagesta.');
    }
 
-   if(!r.mime.startsWith('image/')){
+   if(r.mime&&!r.mime.startsWith('image/')){
     throw Error('PDF-tunnistus ei ole vielä käytössä.');
    }
 
    const recognized=await recognizeReceipt(r);
 
-   const categorized=await categorizeReceipt(recognized);
+   const catItems=await categorizeReceipt(recognized);
 
-   const categoryMap={};
-
-   (categorized.items||[]).forEach(item=>{
-    categoryMap[item.description]=item;
+   const categoryMap=new Map();
+   catItems.forEach(item=>{
+    if(item?.description){
+     categoryMap.set(String(item.description).trim().toLowerCase(),item);
+    }
    });
 
-   recognized.items=(recognized.items||[]).map(item=>{
-
-    const match=categoryMap[item.description];
+   recognized.items=(recognized.items||[]).map((item,idx)=>{
+    const key=String(item?.description||'').trim().toLowerCase();
+    const match=categoryMap.get(key)||catItems[idx]||null;
 
     return {
      ...item,
@@ -1492,6 +1652,7 @@ async function processReceipts(){
 
    r.result=recognized;
    r.status='done';
+   r.error=null;
    r.processed=new Date().toISOString();
    r.approved=false;
 
@@ -1784,8 +1945,10 @@ async function restoreAll(){
   await refresh();
 
   alert(
-   'Palautus onnistui!\nKuitteja: '+restored.length+
-   '\nKryptotapahtumia: '+(manifest.crypto||[]).length
+   'Palautus onnistui!
+Kuitteja: '+restored.length+
+   '
+Kryptotapahtumia: '+(manifest.crypto||[]).length
   );
 
  }catch(e){
@@ -1818,11 +1981,12 @@ async function exportCSV(){
   ]);
  });
 
- const csv='\uFEFF'+rows.map(r=>
+ const csv='﻿'+rows.map(r=>
   r.map(v=>
    '"'+String(v??'').replace(/"/g,'""')+'"'
   ).join(';')
- ).join('\r\n');
+ ).join('
+');
 
  download(
   new Blob([csv],{type:'text/csv;charset=utf-8'}),
