@@ -12,17 +12,17 @@ header{background:#193e32;color:white;padding:22px}
 header h1{margin:0;font-size:23px}
 header p{color:#c6d9ce}
 nav{display:flex;flex-wrap:wrap;gap:7px;background:white;padding:12px;position:sticky;top:0;z-index:5}
-button{border:0;border-radius:8px;padding:11px 15px;background:#286b50;color:white;cursor:pointer}
+button{border:0;border-radius:9px;padding:12px 15px;background:#286b50;color:white;cursor:pointer;font-size:14px}
 button.secondary{background:#e5eee8;color:#244b38}
 button.danger{background:#a33b3b;color:white}
 main{max-width:1100px;margin:auto;padding:17px}
 .page{display:none}
 .page.active{display:block}
 .card{background:white;border-radius:12px;padding:18px;margin-bottom:15px;box-shadow:0 2px 8px #0000000a}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
 .big{font-size:27px;font-weight:bold;color:#286b50}
 label{display:block;font-size:13px;font-weight:bold;margin:12px 0 5px}
-input,select,textarea{width:100%;padding:11px;border:1px solid #ccd7d0;border-radius:7px;background:white}
+input,select,textarea{width:100%;padding:12px;border:1px solid #ccd7d0;border-radius:7px;background:white}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{text-align:left;padding:10px;border-bottom:1px solid #e6ece8}
 th{background:#f2f6f3}
@@ -33,12 +33,21 @@ th{background:#f2f6f3}
 .status.good{background:#e0f3e7;color:#17633b}
 .status.wait{background:#fff0d6;color:#80520a}
 .receipt{border:1px solid #e0e8e2;border-radius:9px;padding:12px;margin:10px 0}
-.preview{max-width:100%;max-height:250px;display:block;margin:10px 0}
+.preview{max-width:100%;max-height:300px;display:block;margin:12px auto;border-radius:8px}
+.camera-button{width:100%;padding:20px;font-size:18px;background:#286b50;margin:7px 0}
+.gallery-button{width:100%;padding:17px;font-size:16px;background:#e5eee8;color:#244b38;margin:7px 0}
+.camera-box{text-align:center;background:#f4f8f5;padding:16px;border-radius:12px}
+.camera-box p{font-size:13px;color:#748078}
 footer{text-align:center;padding:25px;color:#77847d;font-size:12px}
 @media(max-width:600px){
  main{padding:10px}
  nav button{flex:1}
  table{min-width:550px}
+}
+@media print{
+ nav,button,footer{display:none!important}
+ .page{display:none!important}
+ .page.active{display:block!important}
 }
 </style>
 </head>
@@ -46,7 +55,7 @@ footer{text-align:center;padding:25px;color:#77847d;font-size:12px}
 
 <header>
 <h1>Yrityskirjanpito</h1>
-<p>Osakeyhtiö · Tilikausi 2026 · Versio 0.3</p>
+<p>Osakeyhtiö · Tilikausi 2026 · Versio 0.4</p>
 </header>
 
 <nav>
@@ -61,48 +70,140 @@ footer{text-align:center;padding:25px;color:#77847d;font-size:12px}
 
 <main>
 
+<!-- ETUSIVU -->
+
 <section id="home" class="page active">
 <h2>Yrityksen etusivu</h2>
+
 <div class="grid">
-<div class="card">Kuitteja<div class="big" id="countReceipts">0</div></div>
-<div class="card">Kulut yhteensä<div class="big" id="totalExpenses">0,00 €</div></div>
-<div class="card">Kryptotapahtumia<div class="big" id="countCrypto">0</div></div>
-<div class="card">Odottaa käsittelyä<div class="big" id="pending">0</div></div>
+<div class="card">
+Kuitteja
+<div class="big" id="countReceipts">0</div>
 </div>
+
+<div class="card">
+Kulut yhteensä
+<div class="big" id="totalExpenses">0,00 €</div>
+</div>
+
+<div class="card">
+Kryptotapahtumia
+<div class="big" id="countCrypto">0</div>
+</div>
+
+<div class="card">
+Odottaa käsittelyä
+<div class="big" id="pending">0</div>
+</div>
+</div>
+
 <div class="card">
 <h3>Viimeisimmät kuitit</h3>
 <div id="recent" class="muted">Ei kuitteja.</div>
 </div>
+
 <div class="card">
 <h3>Tallennuksen tila</h3>
 <p id="dbStatus" class="muted">Avataan tietokantaa...</p>
 </div>
 </section>
 
+<!-- KUITIT -->
+
 <section id="receipts" class="page">
 <h2>Kuitit ja ostot</h2>
+
 <div class="card">
+<h3>Lisää uusi kuitti</h3>
+
+<div class="camera-box">
+
+<div style="font-size:45px">📷</div>
+
 <h3>Ota kuva kuitista</h3>
-<label>Kuittikuva tai PDF</label>
-<input type="file" id="receiptFile" accept="image/*,.pdf" capture="environment">
+
+<p>
+Avaa puhelimen kamera ja kuvaa kuitti.
+Kuva tallennetaan ohjelman paikalliseen muistiin.
+</p>
+
+<input
+type="file"
+id="cameraInput"
+accept="image/*"
+capture="environment"
+hidden
+>
+
+<button class="camera-button"
+onclick="document.getElementById('cameraInput').click()">
+📷 OTA KUVA KUITISTA
+</button>
+
+<hr style="border:0;border-top:1px solid #dce5df;margin:18px 0">
+
+<div style="font-size:35px">🖼️</div>
+
+<h3>Valitse kuva puhelimesta</h3>
+
+<p>
+Voit valita myös aikaisemmin otetun kuvan tai kuitin.
+</p>
+
+<input
+type="file"
+id="galleryInput"
+accept="image/*,.pdf"
+hidden
+>
+
+<button class="gallery-button"
+onclick="document.getElementById('galleryInput').click()">
+🖼️ VALITSE KUVA PUHELIMESTA
+</button>
+
+</div>
+
+<div id="selectedFile" class="muted">
+Ei vielä valittua kuittia.
+</div>
+
 <img id="preview" class="preview" hidden>
+
 <label>Lisätiedot</label>
-<input id="receiptNote" placeholder="Esim. yrityksen polttoaineosto">
+<input id="receiptNote"
+placeholder="Esim. yrityksen polttoaineosto">
+
 <div class="actions">
-<button onclick="saveReceipt()">Tallenna kuitti</button>
+<button onclick="saveReceipt()">
+TALLENNA KUITTI
+</button>
+
+<button class="secondary" onclick="clearReceiptSelection()">
+Tyhjennä valinta
+</button>
 </div>
-<p class="muted">Kuva tallentuu puhelimen selaimen paikalliseen tietokantaan.</p>
+
+<p class="muted">
+Kuva tallennetaan puhelimen selaimen paikalliseen tietokantaan.
+Se ei siirry automaattisesti tietokoneelle.
+</p>
 </div>
+
 <div class="card">
 <h3>Tallennetut kuitit</h3>
 <div id="receiptList">Ladataan...</div>
 </div>
 </section>
 
+<!-- KRYPTOT -->
+
 <section id="crypto" class="page">
 <h2>Kryptotapahtumat</h2>
+
 <div class="card">
 <h3>Lisää tapahtuma</h3>
+
 <label>Pörssi</label>
 <select id="exchange">
 <option>Binance</option>
@@ -112,6 +213,7 @@ footer{text-align:center;padding:25px;color:#77847d;font-size:12px}
 <option>Northcrypto</option>
 <option>Bitstamp</option>
 </select>
+
 <label>Kaupankäynti</label>
 <select id="tradeType">
 <option>Spot osto</option>
@@ -123,91 +225,137 @@ footer{text-align:center;padding:25px;color:#77847d;font-size:12px}
 <option>Funding fee</option>
 <option>Siirto</option>
 </select>
+
 <label>Valuutta</label>
 <input id="asset" placeholder="BTC, ETH, USDT">
+
 <label>Määrä</label>
 <input id="quantity" type="number" step="any">
+
 <label>Euroarvo</label>
 <input id="cryptoValue" type="number" step="any">
+
 <label>Kaupankäyntikulu euroina</label>
 <input id="cryptoFee" type="number" step="any" value="0">
+
 <label>Päivämäärä</label>
 <input id="cryptoDate" type="date">
+
 <button onclick="saveCrypto()">Tallenna tapahtuma</button>
 </div>
+
 <div class="card">
 <h3>Tapahtumat</h3>
 <div class="tablewrap">
 <table>
-<thead><tr><th>Päivä</th><th>Pörssi</th><th>Tyyppi</th><th>Valuutta</th><th>Määrä</th><th>Euroarvo</th><th></th></tr></thead>
+<thead>
+<tr>
+<th>Päivä</th>
+<th>Pörssi</th>
+<th>Tyyppi</th>
+<th>Valuutta</th>
+<th>Määrä</th>
+<th>Euroarvo</th>
+<th></th>
+</tr>
+</thead>
 <tbody id="cryptoRows"></tbody>
 </table>
 </div>
 </div>
 </section>
 
+<!-- OLLAMA -->
+
 <section id="ollama" class="page">
 <h2>Oma tekoäly – Ollama</h2>
+
 <div class="card">
 <label>Ollama-osoite</label>
 <input id="ollamaUrl" value="http://localhost:11434">
+
 <label>Kuvantunnistusmalli</label>
 <input id="visionModel" value="qwen2.5vl:7b">
+
 <label>Tekstin käsittelymalli</label>
 <input id="textModel" value="qwen3:8b">
+
 <button onclick="testOllama()">Testaa yhteys</button>
 <p id="ollamaStatus" class="muted">Ei testattu.</p>
 </div>
+
 <div class="card">
 <h3>Käsittele kuitit</h3>
-<button onclick="processReceipts()">Käsittele kaikki odottavat kuitit</button>
+<button onclick="processReceipts()">
+Käsittele odottavat kuitit
+</button>
 <p id="processStatus" class="muted"></p>
 </div>
+
 <div class="card">
 <h3>Tunnistustulokset</h3>
 <div id="aiResults">Ei tuloksia.</div>
 </div>
 </section>
 
+<!-- KIRJANPITO -->
+
 <section id="accounting" class="page">
 <h2>Kirjanpito</h2>
+
 <div class="card">
 <h3>Kirjanpitoviennit</h3>
-<p class="muted">Tunnistetut kuitit muodostavat ehdotuksia. Tarkista ja hyväksy kirjaukset ennen varsinaista kirjanpitoa.</p>
+<p class="muted">
+Tunnistetut kuitit muodostavat kirjaus- ja luokitteluehdotuksia.
+Tarkista ja hyväksy kirjaukset ennen varsinaista kirjanpitoa.
+</p>
 <div id="accountingRows">Ei kirjauksia.</div>
 </div>
 </section>
 
+<!-- RAPORTIT -->
+
 <section id="reports" class="page">
 <h2>Raportit</h2>
+
 <div class="card">
 <h3>Kulut luokittain</h3>
 <div id="categoryReport">Ei tietoja.</div>
 </div>
+
 <div class="card">
 <h3>Kryptotapahtumat</h3>
 <div id="cryptoReport">Ei tietoja.</div>
 </div>
+
 <div class="actions">
 <button onclick="exportCSV()">Vie CSV</button>
 <button onclick="window.print()" class="secondary">Tulosta / PDF</button>
 </div>
 </section>
 
+<!-- VARMUUSKOPIO -->
+
 <section id="backup" class="page">
 <h2>Varmuuskopiointi ja palautus</h2>
+
 <div class="card">
 <h3>ZIP-varmuuskopio</h3>
-<p>Sisältää kaikki kuitit, kuvat, kryptotapahtumat, kirjanpitotiedot ja asetukset.</p>
+<p>
+Sisältää kuitit, kuvat, kryptotapahtumat,
+kirjanpitotiedot ja asetukset.
+</p>
 <button onclick="backupAll()">Lataa täydellinen ZIP</button>
 <button onclick="exportJSON()" class="secondary">Lataa JSON</button>
 <p id="backupStatus" class="muted"></p>
 </div>
+
 <div class="card">
 <h3>Palauta ZIP</h3>
 <input type="file" id="zipFile" accept=".zip">
 <button onclick="restoreAll()">Tuo varmuuskopio</button>
 </div>
+
 <div class="card">
 <h3>Palauta JSON</h3>
 <input type="file" id="jsonFile" accept=".json">
@@ -216,11 +364,19 @@ footer{text-align:center;padding:25px;color:#77847d;font-size:12px}
 </section>
 
 </main>
-<footer>Yrityskirjanpito 2026 · Paikallinen versio</footer>
+
+<footer>
+Yrityskirjanpito 2026 · Paikallinen versio
+</footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 
 <script>
+
+// ==========================================
+// TIETOKANTA
+// ==========================================
+
 const DB_NAME='YrityskirjanpitoDB';
 const DB_VERSION=1;
 let db;
@@ -282,6 +438,10 @@ function clearStore(name){
  });
 }
 
+// ==========================================
+// APUFUNKTIOT
+// ==========================================
+
 function page(id){
  document.querySelectorAll('.page').forEach(x=>x.classList.remove('active'));
  document.getElementById(id).classList.add('active');
@@ -314,29 +474,89 @@ function download(blob,name){
  setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
 
-// KUITTIKUVAN ESITTELY
+// ==========================================
+// KUITIN VALINTA JA ESIKATSELU
+// ==========================================
 
-const fileInput=document.getElementById('receiptFile');
+let selectedReceiptFile=null;
+let previewURL=null;
 
-fileInput.addEventListener('change',()=>{
- const f=fileInput.files[0];
+const cameraInput=document.getElementById('cameraInput');
+const galleryInput=document.getElementById('galleryInput');
+
+cameraInput.addEventListener('change',handleReceiptSelection);
+galleryInput.addEventListener('change',handleReceiptSelection);
+
+function handleReceiptSelection(event){
+
+ const file=event.target.files?.[0];
+
+ if(!file)return;
+
+ if(!file.type.startsWith('image/')&&file.type!=='application/pdf'){
+  alert('Valitse kuva tai PDF-tiedosto.');
+  event.target.value='';
+  return;
+ }
+
+ selectedReceiptFile=file;
+
+ document.getElementById('selectedFile').textContent=
+  'Valittu tiedosto: '+file.name+
+  ' ('+(file.size/1024).toFixed(0)+' kt)';
+
  const preview=document.getElementById('preview');
 
- if(f&&f.type.startsWith('image/')){
-  preview.src=URL.createObjectURL(f);
+ if(previewURL){
+  URL.revokeObjectURL(previewURL);
+  previewURL=null;
+ }
+
+ if(file.type.startsWith('image/')){
+  previewURL=URL.createObjectURL(file);
+  preview.src=previewURL;
   preview.hidden=false;
  }else{
   preview.hidden=true;
  }
-});
 
+ // Tyhjennetään molemmat kentät.
+ // Valittu tiedosto säilyy muuttujassa.
+ if(event.target===cameraInput){
+  galleryInput.value='';
+ }else{
+  cameraInput.value='';
+ }
+}
+
+function clearReceiptSelection(){
+
+ selectedReceiptFile=null;
+
+ cameraInput.value='';
+ galleryInput.value='';
+
+ if(previewURL){
+  URL.revokeObjectURL(previewURL);
+  previewURL=null;
+ }
+
+ document.getElementById('preview').hidden=true;
+ document.getElementById('selectedFile').textContent=
+  'Ei vielä valittua kuittia.';
+ document.getElementById('receiptNote').value='';
+}
+
+// ==========================================
 // KUITIN TALLENNUS
+// ==========================================
 
 async function saveReceipt(){
- const f=fileInput.files[0];
+
+ const f=selectedReceiptFile;
 
  if(!f){
-  alert('Valitse ensin kuittikuva tai PDF.');
+  alert('Ota kuva kuitista tai valitse kuva puhelimesta.');
   return;
  }
 
@@ -344,7 +564,7 @@ async function saveReceipt(){
   id:crypto.randomUUID(),
   created:new Date().toISOString(),
   note:document.getElementById('receiptNote').value,
-  filename:f.name,
+  filename:f.name||'kuitti',
   mime:f.type,
   blob:f,
   status:'pending',
@@ -353,22 +573,76 @@ async function saveReceipt(){
  };
 
  try{
+
   await put('receipts',record);
 
-  fileInput.value='';
-  document.getElementById('preview').hidden=true;
-  document.getElementById('receiptNote').value='';
+  clearReceiptSelection();
 
-  alert('Kuitti tallennettu paikallisesti!');
   await refresh();
+
+  alert('Kuitti tallennettu onnistuneesti!');
+
  }catch(e){
+
   alert('Tallennus epäonnistui: '+e.message);
  }
 }
 
-// KRYPTOTAPAHTUMAN TALLENNUS
+// ==========================================
+// KUITIN POISTAMINEN
+// ==========================================
+
+async function removeReceipt(id){
+
+ if(!confirm('Poistetaanko kuitti pysyvästi?'))return;
+
+ const tx=db.transaction('receipts','readwrite');
+
+ tx.objectStore('receipts').delete(id);
+
+ tx.oncomplete=refresh;
+
+ tx.onerror=()=>alert('Poistaminen epäonnistui.');
+}
+
+// ==========================================
+// KUITIN TARKASTELU
+// ==========================================
+
+async function showReceipt(id){
+
+ const all=await getAll('receipts');
+ const x=all.find(r=>r.id===id);
+
+ if(!x)return;
+
+ let msg='Tiedosto: '+x.filename;
+ msg+='\nPäivä: '+x.created;
+ msg+='\nTila: '+x.status;
+
+ if(x.result){
+  msg+='\n\nMyyjä: '+(x.result.merchant||'');
+  msg+='\nLoppusumma: '+money(x.result.total);
+
+  msg+='\n\nOstokset:\n';
+
+  (x.result.items||[]).forEach(i=>{
+   msg+=
+    '\n'+i.description+
+    ' | '+i.category+
+    ' | '+money(i.total);
+  });
+ }
+
+ alert(msg);
+}
+
+// ==========================================
+// KRYPTOTAPAHTUMAT
+// ==========================================
 
 async function saveCrypto(){
+
  const asset=document.getElementById('asset').value.trim().toUpperCase();
  const quantity=Number(document.getElementById('quantity').value);
  const amount=Number(document.getElementById('cryptoValue').value);
@@ -396,50 +670,28 @@ async function saveCrypto(){
  document.getElementById('quantity').value='';
  document.getElementById('cryptoValue').value='';
 
- alert('Kryptotapahtuma tallennettu.');
  await refresh();
-}
 
-// POISTOTOIMINNOT
-
-async function removeReceipt(id){
- if(!confirm('Poistetaanko kuitti pysyvästi?'))return;
-
- const tx=db.transaction('receipts','readwrite');
- tx.objectStore('receipts').delete(id);
- tx.oncomplete=refresh;
+ alert('Kryptotapahtuma tallennettu.');
 }
 
 async function removeCrypto(id){
+
  if(!confirm('Poistetaanko kryptotapahtuma?'))return;
 
  const tx=db.transaction('crypto','readwrite');
+
  tx.objectStore('crypto').delete(id);
+
  tx.oncomplete=refresh;
 }
 
-// KUITIN TARKASTELU
-
-async function showReceipt(id){
- const all=await getAll('receipts');
- const x=all.find(r=>r.id===id);
-
- if(!x)return;
-
- let msg='Tiedosto: '+x.filename;
- msg+='\nPäivä: '+x.created;
- msg+='\nTila: '+x.status;
-
- if(x.result){
-  msg+='\n\n'+JSON.stringify(x.result,null,2);
- }
-
- alert(msg);
-}
-
-// ETUSIVUN JA RAPORTTIEN PÄIVITYS
+// ==========================================
+// ETUSIVU JA RAPORTIT
+// ==========================================
 
 async function refresh(){
+
  if(!db)return;
 
  const receipts=await getAll('receipts');
@@ -447,6 +699,7 @@ async function refresh(){
  const journal=await getAll('journal');
 
  document.getElementById('countReceipts').textContent=receipts.length;
+
  document.getElementById('countCrypto').textContent=cryptos.length;
 
  document.getElementById('pending').textContent=
@@ -456,31 +709,44 @@ async function refresh(){
   money(receipts.reduce((s,x)=>s+Number(x.result?.total||0),0));
 
  document.getElementById('recent').innerHTML=
-  receipts.slice(-6).reverse().map(x=>
-   `<p>${esc(x.filename)} –
-   <span class="status">${esc(x.status)}</span></p>`
-  ).join('')||'Ei kuitteja.';
+  receipts.slice(-6).reverse().map(x=>`
+   <p>${esc(x.filename)} –
+   <span class="status">${esc(x.status)}</span></p>
+  `).join('')||'Ei kuitteja.';
+
+ // KUITTILISTA
 
  document.getElementById('receiptList').innerHTML=
-  receipts.slice().reverse().map(x=>`
-   <div class="receipt">
-    <b>${esc(x.filename)}</b>
-    <p class="muted">${esc(x.note||'Ei lisätietoja')}</p>
-    <span class="status ${x.status==='done'?'good':'wait'}">
-    ${x.status==='done'?'Käsitelty':'Odottaa käsittelyä'}
-    </span>
-    ${x.result?`
-     <p>Myyjä: ${esc(x.result.merchant||'Ei tunnistettu')}</p>
-     <p>Yhteensä: ${money(x.result.total)}</p>
-    `:''}
-    <div class="actions">
-     <button class="secondary" onclick="showReceipt('${x.id}')">
-     Näytä tiedot</button>
-     <button class="danger" onclick="removeReceipt('${x.id}')">
-     Poista</button>
-    </div>
+ receipts.slice().reverse().map(x=>`
+  <div class="receipt">
+   <b>${esc(x.filename)}</b>
+
+   <p class="muted">${esc(x.note||'Ei lisätietoja')}</p>
+
+   <span class="status ${
+    x.status==='done'?'good':'wait'
+   }">${esc(x.status)}</span>
+
+   ${x.result?`
+    <p>Myyjä: ${esc(x.result.merchant||'Ei tunnistettu')}</p>
+    <p>Yhteensä: ${money(x.result.total)}</p>
+   `:''}
+
+   <div class="actions">
+    <button class="secondary"
+    onclick="showReceipt('${x.id}')">
+    Näytä tiedot
+    </button>
+
+    <button class="danger"
+    onclick="removeReceipt('${x.id}')">
+    Poista
+    </button>
    </div>
-  `).join('')||'Ei kuitteja.';
+  </div>
+ `).join('')||'Ei kuitteja.';
+
+ // KRYPTOlista
 
  document.getElementById('cryptoRows').innerHTML=
  cryptos.map(x=>`
@@ -492,11 +758,15 @@ async function refresh(){
    <td>${x.quantity}</td>
    <td>${money(x.amount)}</td>
    <td>
-    <button class="danger" onclick="removeCrypto('${x.id}')">
-    Poista</button>
+    <button class="danger"
+    onclick="removeCrypto('${x.id}')">
+    Poista
+    </button>
    </td>
   </tr>
  `).join('');
+
+ // KULULUOKAT
 
  const categories={};
 
@@ -510,33 +780,41 @@ async function refresh(){
  });
 
  document.getElementById('categoryReport').innerHTML=
-  Object.entries(categories).map(([k,v])=>
-   `<p>${esc(k)}: <b>${money(v)}</b></p>`
-  ).join('')||'Ei tunnistettuja kuluja.';
+ Object.entries(categories).map(([k,v])=>
+  `<p>${esc(k)}: <b>${money(v)}</b></p>`
+ ).join('')||'Ei tunnistettuja kuluja.';
+
+ // KRYPTOraportti
 
  document.getElementById('cryptoReport').innerHTML=
-  cryptos.map(x=>
-   `<p>${esc(x.date)} · ${esc(x.exchange)} ·
-   ${esc(x.type)} · ${esc(x.asset)} · ${money(x.amount)}</p>`
-  ).join('')||'Ei tapahtumia.';
+ cryptos.map(x=>`
+  <p>${esc(x.date)} · ${esc(x.exchange)} ·
+  ${esc(x.type)} · ${esc(x.asset)} · ${money(x.amount)}</p>
+ `).join('')||'Ei tapahtumia.';
+
+ // KIRJANPITO
 
  document.getElementById('accountingRows').innerHTML=
-  journal.map(x=>`
-   <div class="receipt">
-    ${esc(x.date)} · ${esc(x.description)}
-    · ${money(x.amount)}
-   </div>
-  `).join('')||'Ei vielä kirjanpitovientejä.';
+ journal.map(x=>`
+  <div class="receipt">
+   ${esc(x.date)} · ${esc(x.description)}
+   · ${money(x.amount)}
+   <span class="status">${esc(x.status)}</span>
+  </div>
+ `).join('')||'Ei kirjauksia.';
 
  document.getElementById('dbStatus').textContent=
-  'Paikallinen tietokanta käytössä. Kuitteja: '+
-  receipts.length+'. Kryptotapahtumia: '+cryptos.length+
-  '. Kirjanpitovientejä: '+journal.length+'.';
+ 'Paikallinen tietokanta käytössä. Kuitteja: '+
+ receipts.length+'. Kryptotapahtumia: '+cryptos.length+
+ '. Kirjanpitovientejä: '+journal.length+'.';
 }
 
+// ==========================================
 // JSON-VIENTI
+// ==========================================
 
 async function exportJSON(){
+
  const receipts=await getAll('receipts');
  const cryptos=await getAll('crypto');
  const settings=await getAll('settings');
@@ -544,7 +822,7 @@ async function exportJSON(){
 
  const data={
   application:'Yrityskirjanpito',
-  version:3,
+  version:4,
   created:new Date().toISOString(),
   receipts:[],
   crypto:cryptos,
@@ -553,6 +831,7 @@ async function exportJSON(){
  };
 
  for(const r of receipts){
+
   data.receipts.push({
    ...r,
    blob:await blobToBase64(r.blob)
@@ -560,24 +839,32 @@ async function exportJSON(){
  }
 
  download(
-  new Blob([JSON.stringify(data)],{type:'application/json'}),
+  new Blob([JSON.stringify(data)],{
+   type:'application/json'
+  }),
   'yrityskirjanpito.json'
  );
 }
 
 function blobToBase64(blob){
+
  return new Promise((resolve,reject)=>{
+
   const reader=new FileReader();
+
   reader.onload=()=>resolve(reader.result);
   reader.onerror=reject;
+
   reader.readAsDataURL(blob);
- }
- );
+ });
 }
 
+// ==========================================
 // JSON-PALAUTUS
+// ==========================================
 
 async function restoreJSON(){
+
  const f=document.getElementById('jsonFile').files[0];
 
  if(!f){
@@ -588,13 +875,18 @@ async function restoreJSON(){
  if(!confirm('Palautus korvaa nykyiset tiedot. Jatketaanko?'))return;
 
  try{
+
   const data=JSON.parse(await f.text());
 
-  if(data.application!=='Yrityskirjanpito'||data.version!==3){
+  if(
+   data.application!=='Yrityskirjanpito'||
+   data.version!==4
+  ){
    throw Error('Väärä varmuuskopion versio.');
   }
 
   const receipts=(data.receipts||[]).map(r=>{
+
    const parts=r.blob.split(',');
    const mime=parts[0].match(/:(.*?);/)[1];
    const binary=atob(parts[1]);
@@ -604,8 +896,14 @@ async function restoreJSON(){
     bytes[i]=binary.charCodeAt(i);
    }
 
-   return {...r,blob:new Blob([bytes],{type:mime})};
+   return {
+    ...r,
+    blob:new Blob([bytes],{type:mime})
+   };
   });
+
+  // Rakennetaan ensin kaikki tiedot.
+  // Vasta sitten korvataan tietokanta.
 
   await clearStore('receipts');
   await clearStore('crypto');
@@ -618,8 +916,11 @@ async function restoreJSON(){
   for(const j of data.journal||[])await put('journal',j);
 
   await refresh();
+
   alert('JSON-varmuuskopio palautettu.');
+
  }catch(e){
+
   alert('Palautus epäonnistui: '+e.message);
  }
 }
@@ -628,10 +929,11 @@ async function restoreJSON(){
 <script>
 
 // ==========================================
-// OLLAMA-YHTEYS
+// OLLAMA-ASETUKSET
 // ==========================================
 
 function ollamaConfig(){
+
  return {
   url:document.getElementById('ollamaUrl').value.trim().replace(/\/$/,''),
   vision:document.getElementById('visionModel').value.trim(),
@@ -639,13 +941,19 @@ function ollamaConfig(){
  };
 }
 
+// ==========================================
+// OLLAMA-YHTEYSTESTI
+// ==========================================
+
 async function testOllama(){
+
  const c=ollamaConfig();
  const status=document.getElementById('ollamaStatus');
 
- status.textContent='Testataan Ollama-yhteyttä...';
+ status.textContent='Testataan yhteyttä...';
 
  try{
+
   const response=await fetch(c.url+'/api/tags');
 
   if(!response.ok)throw Error('HTTP '+response.status);
@@ -654,12 +962,15 @@ async function testOllama(){
 
   const models=(data.models||[]).map(x=>x.name);
 
-  status.textContent='Yhteys toimii. Asennetut mallit: '+
+  status.textContent=
+   'Yhteys toimii. Asennetut mallit: '+
    (models.join(', ')||'Ei löytynyt malleja.');
 
  }catch(e){
-  status.textContent='Yhteysvirhe: '+e.message+
-   '. Tarkista Ollama ja selaimen yhteysasetukset.';
+
+  status.textContent=
+   'Yhteysvirhe: '+e.message+
+   '. Tarkista Ollama, CORS ja tietokoneen yhteys.';
  }
 }
 
@@ -668,7 +979,9 @@ async function testOllama(){
 // ==========================================
 
 function fileBase64(blob){
+
  return new Promise((resolve,reject)=>{
+
   const reader=new FileReader();
 
   reader.onload=()=>{
@@ -676,6 +989,7 @@ function fileBase64(blob){
   };
 
   reader.onerror=reject;
+
   reader.readAsDataURL(blob);
  });
 }
@@ -685,6 +999,7 @@ function fileBase64(blob){
 // ==========================================
 
 async function recognizeReceipt(receipt){
+
  const c=ollamaConfig();
 
  const encoded=await fileBase64(receipt.blob);
@@ -695,33 +1010,34 @@ Lue kuvassa oleva suomalainen ostokuitti.
 Palauta vain JSON seuraavassa muodossa:
 
 {
- "merchant": "",
- "date": null,
- "total": null,
- "vat_total": null,
- "currency": "EUR",
- "items": [
+ "merchant":"",
+ "date":null,
+ "total":null,
+ "vat_total":null,
+ "currency":"EUR",
+ "items":[
   {
-   "description": "",
-   "quantity": 1,
-   "unit_price": null,
-   "total": null,
-   "vat_rate": null
+   "description":"",
+   "quantity":1,
+   "unit_price":null,
+   "total":null,
+   "vat_rate":null
   }
  ],
- "notes": ""
+ "notes":""
 }
 
-Ohjeet:
+OHJEET:
 
 1. Tunnista jokainen yksittäinen ostorivi.
-2. Älä yhdistä eri tuotteita yhdeksi riviksi.
-3. Lue hinnat tarkasti.
+2. Älä yhdistä tuotteita yhdeksi riviksi.
+3. Lue hinnat ja määrät tarkasti.
 4. Tunnista mahdolliset ALV-prosentit.
 5. Älä keksi puuttuvia tietoja.
-6. Jos et pysty lukemaan tietoa, käytä null.
+6. Käytä null, jos tietoa ei voi lukea.
 7. Älä tee kirjanpitokirjauksia.
 8. Säilytä kuitin todellinen loppusumma.
+9. Käytä desimaalilukuna pistettä.
 `;
 
  const response=await fetch(c.url+'/api/chat',{
@@ -749,10 +1065,11 @@ Ohjeet:
 }
 
 // ==========================================
-// TUOTTEIDEN LUOKITTELU QWEN3:8B-MALLILLA
+// TUOTTEIDEN LUOKITTELU
 // ==========================================
 
 async function categorizeReceipt(result){
+
  const c=ollamaConfig();
 
  const categories=[
@@ -773,15 +1090,10 @@ async function categorizeReceipt(result){
  const prompt=`
 Olet suomalaisen osakeyhtiön kirjanpidon luokittelua avustava tekoäly.
 
-Luokittele seuraavat kuitin tuotteet.
+Luokittele jokainen kuitin tuote erikseen.
 
-Käytä vain seuraavia kategorioita:
+Sallitut kategoriat:
 ${categories.join(', ')}
-
-Tunnista tuotteiden käyttötarkoitus.
-Älä oleta, että kaikki ostokset ovat yrityksen vähennyskelpoisia.
-Epäselvät ostot merkitään tarkistettaviksi.
-Älä päättele ALV-vähennysoikeutta pelkän tuotteen nimen perusteella.
 
 Palauta vain JSON:
 
@@ -795,6 +1107,15 @@ Palauta vain JSON:
   }
  ]
 }
+
+OHJEET:
+
+1. Älä yhdistele eri tuotteita.
+2. Älä keksi tuotteen käyttötarkoitusta.
+3. Epäselvät ostot merkitään tarkistettaviksi.
+4. Älä päättele ALV-vähennysoikeutta.
+5. Henkilökohtaiset ostot merkitään tarkistettaviksi.
+6. Käytä vain sallittuja kategorioita.
 
 Kuitin tuotteet:
 ${JSON.stringify(result.items||[])}
@@ -828,10 +1149,12 @@ ${JSON.stringify(result.items||[])}
 // ==========================================
 
 async function processReceipts(){
+
  const status=document.getElementById('processStatus');
  const results=document.getElementById('aiResults');
 
  const all=await getAll('receipts');
+
  const pending=all.filter(x=>x.status==='pending');
 
  if(!pending.length){
@@ -842,7 +1165,7 @@ async function processReceipts(){
  const c=ollamaConfig();
 
  if(!c.vision||!c.text){
-  alert('Tarkista Ollama-mallien nimet.');
+  alert('Tarkista mallien nimet.');
   return;
  }
 
@@ -859,7 +1182,7 @@ async function processReceipts(){
   try{
 
    if(!r.mime.startsWith('image/')){
-    throw Error('Tämä versio käsittelee kuvakuitteja, ei PDF-tiedostoja.');
+    throw Error('PDF-tunnistus ei ole vielä käytössä.');
    }
 
    const recognized=await recognizeReceipt(r);
@@ -873,6 +1196,7 @@ async function processReceipts(){
    });
 
    recognized.items=(recognized.items||[]).map(item=>{
+
     const match=categoryMap[item.description];
 
     return {
@@ -893,24 +1217,33 @@ async function processReceipts(){
    results.innerHTML+=`
     <div class="receipt">
      <h3>${esc(r.filename)}</h3>
-     <p>Myyjä: <b>${esc(recognized.merchant||'Ei tunnistettu')}</b></p>
+
+     <p>Myyjä:
+     <b>${esc(recognized.merchant||'Ei tunnistettu')}</b></p>
+
      <p>Päivä: ${esc(recognized.date||'Ei tunnistettu')}</p>
-     <p>Yhteensä: <b>${money(recognized.total)}</b></p>
+
+     <p>Yhteensä:
+     <b>${money(recognized.total)}</b></p>
 
      <h4>Ostokset</h4>
 
      ${(recognized.items||[]).map(item=>`
-      <div>
-       ${esc(item.description)}
-       – ${esc(item.category)}
-       – ${money(item.total)}
-       ${item.review_required?' ⚠ Tarkistettava':''}
+      <div class="receipt">
+       <b>${esc(item.description)}</b>
+       <p>Kategoria: ${esc(item.category)}</p>
+       <p>Hinta: ${money(item.total)}</p>
+       <p>${esc(item.reason)}</p>
+       ${item.review_required?
+        '<span class="status wait">Tarkistettava</span>':
+        '<span class="status good">Luokiteltu</span>'}
       </div>
      `).join('')}
 
-     <p class="muted">
-      Tunnistustulos on tarkistettava ennen kirjanpitoon hyväksymistä.
-     </p>
+     <button onclick="approveReceipt('${r.id}')">
+     Hyväksy kirjanpitovientiehdotus
+     </button>
+
     </div>
    `;
 
@@ -932,16 +1265,17 @@ async function processReceipts(){
 
  await refresh();
 
- status.textContent='Käsittelykierros valmis. Tarkista tulokset.';
+ status.textContent='Käsittely valmis. Tarkista tunnistustulokset.';
 }
 
 // ==========================================
-// KUITIN HYVÄKSYMINEN KIRJANPITOON
+// KUITIN HYVÄKSYMINEN
 // ==========================================
 
 async function approveReceipt(id){
 
  const receipts=await getAll('receipts');
+
  const r=receipts.find(x=>x.id===id);
 
  if(!r||!r.result){
@@ -954,8 +1288,12 @@ async function approveReceipt(id){
   return;
  }
 
- const uncertain=(r.result.items||[]).some(x=>
-  x.review_required||!x.category||x.total==null
+ const items=r.result.items||[];
+
+ const uncertain=items.some(x=>
+  x.review_required||
+  !x.category||
+  x.total==null
  );
 
  if(uncertain&&!confirm(
@@ -965,7 +1303,7 @@ async function approveReceipt(id){
  }
 
  if(!confirm(
-  'Hyväksytkö kuitin kirjanpitovientiehdotukseksi?'
+  'Tallennetaanko kirjanpitovientiehdotus?'
   )){
   return;
  }
@@ -976,7 +1314,7 @@ async function approveReceipt(id){
   date:r.result.date||r.created.slice(0,10),
   description:r.result.merchant||r.filename,
   amount:Number(r.result.total||0),
-  items:r.result.items||[],
+  items,
   status:'draft',
   created:new Date().toISOString()
  };
@@ -1006,7 +1344,7 @@ async function backupAll(){
 
  const status=document.getElementById('backupStatus');
 
- status.textContent='Kerätään kaikkia tietoja...';
+ status.textContent='Kerätään tietoja...';
 
  try{
 
@@ -1019,7 +1357,7 @@ async function backupAll(){
 
   const manifest={
    application:'Yrityskirjanpito',
-   version:3,
+   version:4,
    created:new Date().toISOString(),
    receipts:[],
    crypto:cryptos,
@@ -1051,10 +1389,14 @@ async function backupAll(){
     error:r.error
    });
 
-   status.textContent='Lisätään kuittia '+(i+1)+' / '+receipts.length;
+   status.textContent=
+    'Lisätään kuittia '+(i+1)+' / '+receipts.length;
   }
 
-  zip.file('manifest.json',JSON.stringify(manifest,null,2));
+  zip.file(
+   'manifest.json',
+   JSON.stringify(manifest,null,2)
+  );
 
   const blob=await zip.generateAsync({
    type:'blob',
@@ -1064,7 +1406,10 @@ async function backupAll(){
 
   const date=new Date().toISOString().slice(0,10);
 
-  download(blob,'yrityskirjanpito_varmuuskopio_'+date+'.zip');
+  download(
+   blob,
+   'yrityskirjanpito_varmuuskopio_'+date+'.zip'
+  );
 
   status.textContent=
    'Varmuuskopio valmis! Kuitteja: '+receipts.length+
@@ -1117,7 +1462,7 @@ async function restoreAll(){
 
   if(
    manifest.application!=='Yrityskirjanpito'||
-   manifest.version!==3
+   manifest.version!==4
   ){
    throw Error('Väärä varmuuskopion versio.');
   }
@@ -1142,21 +1487,10 @@ async function restoreAll(){
   await clearStore('settings');
   await clearStore('journal');
 
-  for(const r of restored){
-   await put('receipts',r);
-  }
-
-  for(const c of manifest.crypto||[]){
-   await put('crypto',c);
-  }
-
-  for(const s of manifest.settings||[]){
-   await put('settings',s);
-  }
-
-  for(const j of manifest.journal||[]){
-   await put('journal',j);
-  }
+  for(const r of restored)await put('receipts',r);
+  for(const c of manifest.crypto||[])await put('crypto',c);
+  for(const s of manifest.settings||[])await put('settings',s);
+  for(const j of manifest.journal||[])await put('journal',j);
 
   await refresh();
 
@@ -1196,7 +1530,9 @@ async function exportCSV(){
  });
 
  const csv='\uFEFF'+rows.map(r=>
-  r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')
+  r.map(v=>
+   '"'+String(v??'').replace(/"/g,'""')+'"'
+  ).join(';')
  ).join('\r\n');
 
  download(
