@@ -20,8 +20,8 @@ main{max-width:1100px;margin:auto;padding:17px}
 .card{background:white;border-radius:12px;padding:18px;margin-bottom:15px;box-shadow:0 2px 8px #0000000a}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
 .big{font-size:26px;font-weight:bold;color:#286b50}
-.big.pos{color:#17633b}
-.big.neg{color:#a33b3b}
+.big.pos,.pos{color:#17633b;font-weight:bold}
+.big.neg,.neg{color:#a33b3b;font-weight:bold}
 label{display:block;font-size:13px;font-weight:bold;margin:12px 0 5px}
 input,select,textarea{width:100%;padding:12px;border:1px solid #ccd7d0;border-radius:7px;background:white;font-family:Arial,sans-serif}
 table{width:100%;border-collapse:collapse;font-size:13px}
@@ -263,9 +263,9 @@ Kryptomenot (ostot / avaukset / kulut)
 </div>
 
 <div class="card">
-Kryptojen luovutusvoitot / -tappiot (FIFO)
+Kryptojen toteutunut tulos (+ voitto / - tappio)
 <div class="big" id="cryptoRealizedPnl">0,00 €</div>
-<div class="muted" id="cryptoRealizedLabel">Voitot - tappiot - kulut</div>
+<div class="muted" id="cryptoRealizedLabel">Voitot +0,00 € · Tappiot -0,00 €</div>
 </div>
 
 <div class="card">
@@ -347,6 +347,11 @@ Tukee pörssien <b>CSV</b>-, <b>Excel (.xlsx / .xls)</b>- ja <b>PDF</b>-raportte
 </div>
 
 <div class="card">
+<h3>Kryptokohtainen erittely (BTC, ETH, SOL ja muut parit)</h3>
+<div id="cryptoCoinBreakdown" class="muted">Ei kryptotapahtumia.</div>
+</div>
+
+<div class="card">
 <h3>Tapahtumat</h3>
 <div class="actions" style="margin-bottom:10px">
 <button type="button" class="danger" id="deleteSelectedCryptoBtn">Poista valitut</button>
@@ -361,9 +366,11 @@ Tukee pörssien <b>CSV</b>-, <b>Excel (.xlsx / .xls)</b>- ja <b>PDF</b>-raportte
 <th>Päivä</th>
 <th>Pörssi</th>
 <th>Tyyppi</th>
-<th>Valuutta</th>
+<th>Krypto</th>
+<th>Pari</th>
 <th>Määrä</th>
 <th>Euroarvo</th>
+<th>Tulos (+ / -)</th>
 <th>Kulu</th>
 <th></th>
 </tr>
@@ -1276,26 +1283,60 @@ async function showReceipt(id) {
 }
 
 // ==========================================
-// KRYPTOTAPAHTUMAT
+// KRYPTOTAPAHTUMAT (KORJATTU LASKENTA, PAREITTAIN ERITTELY & POISTOT)
 // ==========================================
 
+function extractBaseCoin(rawAsset = '') {
+ const clean = String(rawAsset || '').trim().toUpperCase();
+ if (!clean) return 'BTC';
+ const quotes = ['USDT', 'USDC', 'BUSD', 'EUR', 'USD'];
+ for (const q of quotes) {
+  if (clean.endsWith(q) && clean.length > q.length) {
+   return clean.slice(0, -q.length);
+  }
+ }
+ return clean;
+}
+
+function formatSignedCryptoMoney(val) {
+ const num = Number(val || 0);
+ const absFormatted = Math.abs(num).toLocaleString('fi-FI', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+ }) + ' €';
+ if (num > 0.000001) {
+  return { text: '+' + absFormatted + ' (+ Voitto)', cls: 'pos', kind: 'profit' };
+ }
+ if (num < -0.000001) {
+  return { text: '-' + absFormatted + ' (- Tappio)', cls: 'neg', kind: 'loss' };
+ }
+ return { text: '0,00 €', cls: '', kind: 'neutral' };
+}
+
 async function saveCrypto() {
- const asset = document.getElementById('asset').value.trim().toUpperCase();
+ const rawAsset = document.getElementById('asset').value.trim().toUpperCase();
+ const asset = extractBaseCoin(rawAsset);
+ const pair = rawAsset || asset;
  const quantity = Number(document.getElementById('quantity').value);
  const amount = Number(document.getElementById('cryptoValue').value);
+ const type = document.getElementById('tradeType').value;
+ const isClose = type.toLowerCase().includes('myynti') || type.toLowerCase().includes('sulkeminen');
 
  if (!asset || !quantity || !amount) {
-  alert('Täytä valuutta, määrä ja euroarvo.');
+  alert('Täytä valuutta/pari, määrä ja euroarvo.');
   return;
  }
 
  const record = {
   id: crypto.randomUUID(),
   exchange: document.getElementById('exchange').value,
-  type: document.getElementById('tradeType').value,
+  type,
   asset,
+  pair,
   quantity,
   amount,
+  closingPnl: 0,
+  isClose,
   fee: Number(document.getElementById('cryptoFee').value || 0),
   date: document.getElementById('cryptoDate').value || new Date().toISOString().slice(0, 10),
   created: new Date().toISOString()
@@ -1312,7 +1353,6 @@ async function saveCrypto() {
  alert('Kryptotapahtuma tallennettu.');
 }
 
-
 function updateCryptoSelectionUI() {
  const cbs = Array.from(document.querySelectorAll('.crypto-select-cb'));
  const checked = cbs.filter(cb => cb.checked);
@@ -1327,7 +1367,7 @@ function updateCryptoSelectionUI() {
  }
 }
 
-async function deleteCryptoIdsFromStoreAndCloud(ids) {
+async function deleteCryptoIds(ids) {
  const cfg = getSupabaseConfig();
  for (const id of ids) {
   await deleteRecord('crypto', id);
@@ -1354,7 +1394,7 @@ async function removeSelectedCrypto() {
 
  if (!confirm(`Poistetaanko ${checkedIds.length} valittua kryptotapahtumaa?`)) return;
 
- await deleteCryptoIdsFromStoreAndCloud(checkedIds);
+ await deleteCryptoIds(checkedIds);
  await refresh();
  alert(`Poistettiin ${checkedIds.length} kryptotapahtumaa.`);
 }
@@ -1366,10 +1406,10 @@ async function removeAllCrypto() {
   return;
  }
 
- if (!confirm(`Poistetaanko KAIKKI (${all.length} kpl) kryptotapahtumat? Tätä ei voi peruuttaa.`)) return;
+ if (!confirm(`Poistetaanko KAIKKI (${all.length} kpl) kryptotapahtumat?`)) return;
 
  const ids = all.map(x => x.id).filter(Boolean);
- await deleteCryptoIdsFromStoreAndCloud(ids);
+ await deleteCryptoIds(ids);
  await refresh();
  alert(`Poistettiin kaikki ${ids.length} kryptotapahtumaa.`);
 }
@@ -1410,9 +1450,9 @@ function parseNumberLoose(raw) {
 function detectCsvDelimiter(line) {
  const semi = (line.match(/;/g) || []).length;
  const comma = (line.match(/,/g) || []).length;
- const tab = (line.match(/\t/g) || []).length;
+ const tab = (line.match(/	/g) || []).length;
  if (semi >= comma && semi >= tab && semi > 0) return ';';
- if (tab > comma && tab > 0) return '\t';
+ if (tab > comma && tab > 0) return '	';
  return ',';
 }
 
@@ -1503,12 +1543,13 @@ function parseRowsToCryptoRecords(rows, defaultExchange) {
  const idxDate = findCol(['date', 'time', 'päivä', 'pvm', 'timestamp', 'utc']);
  const idxExchange = findCol(['exchange', 'pörssi', 'market', 'platform']);
  const idxType = findCol(['type', 'side', 'tyyppi', 'action', 'toiminto', 'kauppa']);
- const idxAsset = findCol(['asset', 'coin', 'currency', 'valuutta', 'symbol', 'base']);
+ const idxAsset = findCol(['pair', 'symbol', 'asset', 'coin', 'currency', 'valuutta', 'base']);
  const idxQty = findCol(['quantity', 'qty', 'amount', 'määrä', 'executed', 'size', 'volume']);
  const idxValue = findCol(['eur', 'euro', 'euroarvo', 'value', 'total', 'quote', 'summa', 'proceeds']);
+ const idxPnl = findCol(['closing pnl', 'pnl', 'realized', 'profit', 'voitto', 'tappio']);
  const idxFee = findCol(['fee', 'kulu', 'commission', 'palkkio']);
 
- const hasHeaderMatch = [idxDate, idxExchange, idxType, idxAsset, idxQty, idxValue, idxFee].some(i => i >= 0);
+ const hasHeaderMatch = [idxDate, idxExchange, idxType, idxAsset, idxQty, idxValue, idxFee, idxPnl].some(i => i >= 0);
  const startRow = hasHeaderMatch ? 1 : 0;
 
  const records = [];
@@ -1516,27 +1557,33 @@ function parseRowsToCryptoRecords(rows, defaultExchange) {
   const cols = nonEmpty[i].map(c => String(c ?? '').trim());
   if (!cols.length || cols.every(c => !c)) continue;
 
-  const assetRaw = idxAsset >= 0 ? cols[idxAsset] : '';
-  const asset = String(assetRaw || 'BTC').replace(/EUR$/i, '').replace(/USDT$/i, '').trim().toUpperCase() || 'BTC';
+  const pairRaw = idxAsset >= 0 ? cols[idxAsset] : '';
+  const pair = (pairRaw || 'BTC').toUpperCase();
+  const asset = extractBaseCoin(pair);
   const rawQty = idxQty >= 0 ? parseNumberLoose(cols[idxQty]) : 0;
   const qty = Math.abs(rawQty);
   const eurVal = Math.abs(idxValue >= 0 ? parseNumberLoose(cols[idxValue]) : 0);
   const fee = Math.abs(idxFee >= 0 ? parseNumberLoose(cols[idxFee]) : 0);
+  const closingPnl = idxPnl >= 0 ? parseNumberLoose(cols[idxPnl]) : 0;
 
-  if (!qty && !eurVal && !fee) continue;
+  if (!qty && !eurVal && !fee && !closingPnl) continue;
 
   const marketHint = idxExchange >= 0 ? cols[idxExchange] : '';
   const typeStr = normalizeTradeTypeFromCsv(idxType >= 0 ? cols[idxType] : '', rawQty, marketHint);
   const exchangeStr = (idxExchange >= 0 && cols[idxExchange]) ? cols[idxExchange] : defaultExchange;
   const dateStr = normalizeDateFromCsv(idxDate >= 0 ? cols[idxDate] : '');
+  const isClose = typeStr.toLowerCase().includes('myynti') || typeStr.toLowerCase().includes('sulkeminen');
 
   records.push({
    id: crypto.randomUUID(),
    exchange: exchangeStr,
    type: typeStr,
    asset,
+   pair,
    quantity: qty || 1,
    amount: eurVal,
+   closingPnl: isClose ? closingPnl : 0,
+   isClose,
    fee,
    date: dateStr,
    created: new Date().toISOString()
@@ -1577,36 +1624,88 @@ async function extractTextLinesFromPdf(file) {
  return lines;
 }
 
+function parseMexcOrderTokens(tokens, defaultExchange) {
+ if (!Array.isArray(tokens) || tokens.length < 18) return null;
+ const dateStr = tokens[0];
+ const timeStr = tokens[1];
+ const pair = String(tokens[2] || '').toUpperCase();
+ const side = String(tokens[3] || '').toLowerCase();
+ const posSide = String(tokens[4] || '').toLowerCase();
+
+ if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+ if (!/^\d{2}:\d{2}:\d{2}$/.test(timeStr)) return null;
+ if (!/^[A-Z0-9]+$/.test(pair)) return null;
+ if (side !== 'buy' && side !== 'sell') return null;
+
+ const filQty = Math.abs(parseNumberLoose(tokens[10]));
+ const filAmt = Math.abs(parseNumberLoose(tokens[12]));
+ const closingPnl = parseNumberLoose(tokens[15]);
+ const fee = Math.abs(parseNumberLoose(tokens[16]));
+ const coin = extractBaseCoin(pair);
+ const isClose = side === 'sell';
+ const typeStr = `Futures ${isClose ? 'sulkeminen' : 'avaus'} (${side} ${posSide})`;
+
+ return {
+  id: crypto.randomUUID(),
+  exchange: defaultExchange || 'MEXC',
+  type: typeStr,
+  asset: coin,
+  pair,
+  quantity: filQty || 1,
+  amount: filAmt,
+  closingPnl: isClose ? closingPnl : 0,
+  isClose,
+  fee,
+  date: dateStr,
+  time: timeStr,
+  created: new Date().toISOString()
+ };
+}
+
 function parsePdfLinesToCryptoRecords(lines, defaultExchange) {
  const records = [];
  const exchanges = ['Binance', 'MEXC', 'Kraken', 'Coinbase', 'Northcrypto', 'Bitstamp'];
 
  for (const line of lines) {
+  const tokens = line.trim().split(/\s+/);
+  const mexcRec = parseMexcOrderTokens(tokens, defaultExchange);
+  if (mexcRec) {
+   records.push(mexcRec);
+   continue;
+  }
+
   const dateMatch = line.match(/(\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{4})/);
-  const assetMatch = line.match(/\b(BTC|ETH|SOL|USDT|USDC|ADA|DOT|XRP|LINK|AVAX|MATIC|POL|BNB|LTC|DOGE)\b/i);
+  const pairMatch = line.match(/ ([A-Z]{2,10}(?:USDT|USDC|BUSD|EUR|USD)) /i);
+  const assetMatch = line.match(/ (BTC|ETH|SOL|USDT|USDC|ADA|DOT|XRP|LINK|AVAX|MATIC|POL|BNB|LTC|DOGE) /i);
   const numMatches = Array.from(line.matchAll(/-?\d+(?:[.,]\d+)?/g)).map(m => parseNumberLoose(m[0]));
 
-  if (!dateMatch && !assetMatch) continue;
+  if (!dateMatch && !pairMatch && !assetMatch) continue;
   if (numMatches.length < 1) continue;
 
   const matchedEx = exchanges.find(ex => line.toLowerCase().includes(ex.toLowerCase())) || defaultExchange;
-  const asset = assetMatch ? assetMatch[1].toUpperCase() : 'BTC';
+  const pair = pairMatch ? pairMatch[1].toUpperCase() : (assetMatch ? assetMatch[1].toUpperCase() : 'BTC');
+  const asset = extractBaseCoin(pair);
   const dateStr = normalizeDateFromCsv(dateMatch ? dateMatch[1] : '');
   const typeStr = normalizeTradeTypeFromCsv(line, 1, line);
+  const isClose = typeStr.toLowerCase().includes('myynti') || typeStr.toLowerCase().includes('sulkeminen');
 
   const qty = Math.abs(numMatches[0] || 1);
   const amount = numMatches.length >= 2 ? Math.abs(numMatches[1]) : 0;
   const fee = numMatches.length >= 3 ? Math.abs(numMatches[2]) : 0;
+  const closingPnl = isClose && numMatches.length >= 4 ? numMatches[3] : 0;
 
-  if (!qty && !amount && !fee) continue;
+  if (!qty && !amount && !fee && !closingPnl) continue;
 
   records.push({
    id: crypto.randomUUID(),
    exchange: matchedEx,
    type: typeStr,
    asset,
+   pair,
    quantity: qty || 1,
    amount,
+   closingPnl,
+   isClose,
    fee,
    date: dateStr,
    created: new Date().toISOString()
@@ -1645,8 +1744,10 @@ async function importCryptoCSV() {
   const lines = await extractTextLinesFromPdf(file);
   parsedRecords = parsePdfLinesToCryptoRecords(lines, defaultExchange);
  } else {
-  const text = (await file.text()).replace(/^\uFEFF/, '');
-  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const text = (await file.text()).replace(/^﻿/, '');
+  const lines = text.split(/
+?
+/).map(l => l.trim()).filter(Boolean);
   if (lines.length < 2) {
    statusEl.textContent = 'CSV-tiedostossa ei ole riittävästi rivejä.';
    return;
@@ -1675,30 +1776,97 @@ async function importCryptoCSV() {
  }
 }
 
+/**
+ * Laskee toteutuneet voitot (+), tappiot (-) ja kulut kryptokohtaisesti (BTC, ETH, SOL jne.)
+ * sekä parikohtaisesti. Jos rivillä on suora Closing PNL (kuten MEXC Futures -sulkemisriveillä),
+ * hyödynnetään sitä suoraan; muuten lasketaan FIFO:lla.
+ */
 function calculateCryptoFifo(cryptos) {
- const list = [...(cryptos || [])].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+ const list = [...(cryptos || [])].sort((a, b) =>
+  `${a.date || ''} ${a.time || ''}`.localeCompare(`${b.date || ''} ${b.time || ''}`)
+ );
+
  const lotsByAsset = new Map();
+ const coinStatsMap = new Map();
+ const pairStatsMap = new Map();
+
  let realizedGains = 0;
- let realizedLosses = 0;
+ let realizedLosses = 0; // negatiivinen luku tai 0
+ let grossPnl = 0;
  let totalFees = 0;
 
+ function getCoinStat(coin) {
+  if (!coinStatsMap.has(coin)) {
+   coinStatsMap.set(coin, {
+    coin,
+    count: 0,
+    volume: 0,
+    wins: 0,
+    losses: 0,
+    grossPnl: 0,
+    fees: 0,
+    netAfterFees: 0,
+    pairs: new Set()
+   });
+  }
+  return coinStatsMap.get(coin);
+ }
+
+ function getPairStat(pair, coin) {
+  const key = `${pair} (${coin})`;
+  if (!pairStatsMap.has(key)) {
+   pairStatsMap.set(key, {
+    key,
+    pair,
+    coin,
+    count: 0,
+    volume: 0,
+    wins: 0,
+    losses: 0,
+    grossPnl: 0,
+    fees: 0,
+    netAfterFees: 0
+   });
+  }
+  return pairStatsMap.get(key);
+ }
+
  list.forEach(tx => {
-  const asset = String(tx.asset || 'CRYPTO').toUpperCase();
+  const coin = extractBaseCoin(tx.asset || tx.pair || 'BTC');
+  const pair = String(tx.pair || tx.asset || coin).toUpperCase();
   const type = String(tx.type || '').toLowerCase();
   const qty = Math.abs(Number(tx.quantity || 0));
   const eurVal = Math.abs(Number(tx.amount || 0));
   const fee = Math.abs(Number(tx.fee || 0));
+  const hasExplicitClose = tx.isClose === true || type.includes('sulkeminen') || type.includes('close');
+  const explicitPnl = Number(tx.closingPnl);
+
   totalFees += fee;
 
-  if (!lotsByAsset.has(asset)) lotsByAsset.set(asset, []);
-  const queue = lotsByAsset.get(asset);
+  const cStat = getCoinStat(coin);
+  cStat.count += 1;
+  cStat.volume += eurVal;
+  cStat.fees += fee;
+  cStat.pairs.add(pair);
 
-  if (type.includes('osto') || type.includes('avaus') || type.includes('buy')) {
+  const pStat = getPairStat(pair, coin);
+  pStat.count += 1;
+  pStat.volume += eurVal;
+  pStat.fees += fee;
+
+  if (!lotsByAsset.has(coin)) lotsByAsset.set(coin, []);
+  const queue = lotsByAsset.get(coin);
+
+  let rowPnl = 0;
+
+  if (hasExplicitClose && Number.isFinite(explicitPnl)) {
+   rowPnl = explicitPnl;
+  } else if (type.includes('osto') || type.includes('avaus') || type.includes('buy') || type.includes('open')) {
    if (qty > 0) {
     const costBasis = eurVal + fee;
     queue.push({ qty, unitCost: costBasis / qty });
    }
-  } else if (type.includes('myynti') || type.includes('sulkeminen') || type.includes('sell')) {
+  } else if (type.includes('myynti') || type.includes('sulkeminen') || type.includes('sell') || type.includes('close')) {
    let rem = qty;
    let allocatedCost = 0;
    while (rem > 0 && queue.length > 0) {
@@ -1710,18 +1878,46 @@ function calculateCryptoFifo(cryptos) {
     if (lot.qty <= 1e-12) queue.shift();
    }
    const netProceeds = Math.max(0, eurVal - fee);
-   const diff = netProceeds - allocatedCost;
-   if (diff >= 0) realizedGains += diff;
-   else realizedLosses += Math.abs(diff);
+   rowPnl = netProceeds - allocatedCost;
   }
+
+  tx._rowPnl = rowPnl;
+
+  if (rowPnl > 0) {
+   realizedGains += rowPnl;
+   cStat.wins += rowPnl;
+   pStat.wins += rowPnl;
+  } else if (rowPnl < 0) {
+   realizedLosses += rowPnl;
+   cStat.losses += rowPnl;
+   pStat.losses += rowPnl;
+  }
+
+  grossPnl += rowPnl;
+  cStat.grossPnl += rowPnl;
+  pStat.grossPnl += rowPnl;
  });
 
- const netPnlAfterFees = realizedGains - realizedLosses;
+ coinStatsMap.forEach(c => {
+  c.netAfterFees = c.grossPnl - c.fees;
+  c.pairList = Array.from(c.pairs);
+ });
+ pairStatsMap.forEach(p => {
+  p.netAfterFees = p.grossPnl - p.fees;
+ });
+
+ const byCoin = Array.from(coinStatsMap.values()).sort((a, b) => b.count - a.count);
+ const byPair = Array.from(pairStatsMap.values()).sort((a, b) => b.count - a.count);
+ const netPnlAfterFees = grossPnl - totalFees;
+
  return {
   realizedGains,
   realizedLosses,
+  grossPnl,
   totalFees,
-  netPnlAfterFees
+  netPnlAfterFees,
+  byCoin,
+  byPair
  };
 }
 
@@ -2626,15 +2822,17 @@ async function refresh() {
  if (cExpEl) cExpEl.textContent = money(sum.cryptoExpense);
  const cPnlEl = document.getElementById('cryptoRealizedPnl');
  const cPnlLbl = document.getElementById('cryptoRealizedLabel');
+ const netAfterFee = sum.cryptoFifo?.netPnlAfterFees || 0;
  if (cPnlEl) {
-  const pnl = sum.cryptoFifo?.netPnlAfterFees || 0;
-  cPnlEl.textContent = (pnl >= 0 ? '+' : '') + money(pnl);
-  cPnlEl.className = 'big ' + (pnl > 0 ? 'pos' : pnl < 0 ? 'neg' : '');
+  const sNet = formatSignedCryptoMoney(netAfterFee);
+  cPnlEl.textContent = sNet.text;
+  cPnlEl.className = 'big ' + sNet.cls;
  }
  if (cPnlLbl) {
   const g = money(sum.cryptoFifo?.realizedGains || 0);
-  const l = money(sum.cryptoFifo?.realizedLosses || 0);
-  cPnlLbl.textContent = `Voitot ${g} · Tappiot ${l}`;
+  const l = money(Math.abs(sum.cryptoFifo?.realizedLosses || 0));
+  const f = money(sum.cryptoFees || 0);
+  cPnlLbl.textContent = `Voitot +${g} · Tappiot -${l} · Kulut -${f}`;
  }
  const sVolEl = document.getElementById('cryptoSpotVolume');
  const sMetaEl = document.getElementById('cryptoSpotMeta');
@@ -2645,16 +2843,49 @@ async function refresh() {
  if (fVolEl) fVolEl.textContent = money(sum.cryptoBreakdown?.futuresVolume || 0);
  if (fMetaEl) fMetaEl.textContent = `${sum.cryptoBreakdown?.futuresCount || 0} kauppaa · Kulut: ${money(sum.cryptoBreakdown?.futuresFees || 0)}`;
 
+ const coinBoxEl = document.getElementById('cryptoCoinBreakdown');
+ if (coinBoxEl) {
+  const coins = sum.cryptoFifo?.byCoin || [];
+  coinBoxEl.innerHTML = coins.length ? `
+   <div class="grid">
+    ${coins.map(b => {
+     const sGross = formatSignedCryptoMoney(b.grossPnl);
+     const sNet = formatSignedCryptoMoney(b.netAfterFees);
+     return `
+      <div class="summary-box">
+       <div style="display:flex;justify-content:space-between;align-items:center">
+        <b>${esc(b.coin)}</b>
+        <span class="muted">${b.count} kauppaa</span>
+       </div>
+       <div class="${sNet.cls}" style="font-size:17px;margin:5px 0">Netto: ${esc(sNet.text)}</div>
+       <div class="muted">
+        Tulos (ennen kuluja): <span class="${sGross.cls}">${esc(sGross.text)}</span><br>
+        Voitot: <span class="pos">+${money(b.wins)}</span> · Tappiot: <span class="neg">-${money(Math.abs(b.losses))}</span><br>
+        Kulut: -${money(b.fees)} · Parit: ${esc((b.pairList || []).join(', ') || b.coin)}
+       </div>
+      </div>
+     `;
+    }).join('')}
+   </div>
+  ` : '<p class="muted">Ei kryptotapahtumia.</p>';
+ }
+
  document.getElementById('cryptoRows').innerHTML =
-  cryptos.map(x => `
+  cryptos.map(x => {
+   const coin = extractBaseCoin(x.asset || x.pair || 'BTC');
+   const pair = esc(x.pair || x.asset || coin);
+   const rowRes = formatSignedCryptoMoney(x._rowPnl ?? x.closingPnl ?? 0);
+   return `
    <tr>
     <td><input type="checkbox" class="crypto-select-cb" data-crypto-id="${esc(x.id)}"></td>
     <td>${esc(x.date)}</td>
     <td>${esc(x.exchange)}</td>
     <td>${esc(x.type)}</td>
-    <td>${esc(x.asset)}</td>
-    <td>${x.quantity}</td>
+    <td><b>${esc(coin)}</b></td>
+    <td>${pair}</td>
+    <td>${esc(x.quantity)}</td>
     <td>${money(x.amount)}</td>
+    <td class="${rowRes.cls}">${esc(rowRes.text)}</td>
     <td>${money(x.fee || 0)}</td>
     <td>
      <button type="button" class="danger" data-action="remove-crypto" data-id="${esc(x.id)}">
@@ -2662,7 +2893,8 @@ async function refresh() {
      </button>
     </td>
    </tr>
-  `).join('');
+  `;
+  }).join('');
 
  // Kirjanpitoviennit muokattavana näkymänä
  document.getElementById('accountingRows').innerHTML =
@@ -2842,28 +3074,94 @@ async function refresh() {
   ` : 'Ei kirjattuja tuloja tai kuluja.';
 
  const pnlVal = sum.cryptoFifo?.netPnlAfterFees || 0;
+ const sRepNet = formatSignedCryptoMoney(pnlVal);
+ const coinsArr = sum.cryptoFifo?.byCoin || [];
+ const pairsArr = sum.cryptoFifo?.byPair || [];
  document.getElementById('cryptoReport').innerHTML = `
   <div class="summary-box">
-   <b>Spot:</b> ${money(sum.cryptoBreakdown?.spotVolume || 0)} (${sum.cryptoBreakdown?.spotCount || 0} kpl, kulut ${money(sum.cryptoBreakdown?.spotFees || 0)}) ·
-   <b>Futures &amp; Perpetual:</b> ${money(sum.cryptoBreakdown?.futuresVolume || 0)} (${sum.cryptoBreakdown?.futuresCount || 0} kpl, kulut ${money(sum.cryptoBreakdown?.futuresFees || 0)})
+   <b>Spot:</b> ${money(sum.cryptoBreakdown?.spotVolume || 0)} (${sum.cryptoBreakdown?.spotCount || 0} kauppaa, kulut ${money(sum.cryptoBreakdown?.spotFees || 0)}) ·
+   <b>Futures &amp; Perpetual:</b> ${money(sum.cryptoBreakdown?.futuresVolume || 0)} (${sum.cryptoBreakdown?.futuresCount || 0} kauppaa, kulut ${money(sum.cryptoBreakdown?.futuresFees || 0)})
   </div>
   <div class="summary-box">
-   <b>Toteutuneet luovutusvoitot (FIFO):</b> ${money(sum.cryptoFifo?.realizedGains || 0)} ·
-   <b>Toteutuneet luovutustappiot (FIFO):</b> ${money(sum.cryptoFifo?.realizedLosses || 0)} ·
-   <b>Kryptokulut:</b> ${money(sum.cryptoFees)} ·
-   <b>Netto (FIFO):</b> <span class="status ${pnlVal >= 0 ? 'good' : 'bad'}">${pnlVal >= 0 ? '+' : ''}${money(pnlVal)}</span>
+   <b>Voitot:</b> <span class="pos">+${money(sum.cryptoFifo?.realizedGains || 0)}</span> ·
+   <b>Tappiot:</b> <span class="neg">-${money(Math.abs(sum.cryptoFifo?.realizedLosses || 0))}</span> ·
+   <b>Kryptokulut:</b> -${money(sum.cryptoFees)} ·
+   <b>Netto:</b> <span class="status ${sRepNet.kind === 'profit' ? 'good' : sRepNet.kind === 'loss' ? 'bad' : ''}">${esc(sRepNet.text)}</span>
   </div>
-  ${cryptos.map(x => `
-   <p>${esc(x.date)} · ${esc(x.exchange)} ·
-   ${esc(x.type)} · ${esc(x.asset)} · Arvo: ${money(x.amount)} · Kulu: ${money(x.fee || 0)}</p>
-  `).join('') || '<p>Ei tapahtumia.</p>'}
+  <h4>Erittely kryptovaluutoittain (BTC, ETH, SOL...)</h4>
+  ${coinsArr.length ? `
+   <div class="tablewrap">
+    <table>
+     <thead>
+      <tr>
+       <th>Krypto</th>
+       <th>Kaupparit</th>
+       <th>Kauppoja</th>
+       <th>Voitot (+)</th>
+       <th>Tappiot (-)</th>
+       <th>Kulut</th>
+       <th>Netto (+ / -)</th>
+      </tr>
+     </thead>
+     <tbody>
+      ${coinsArr.map(b => {
+       const bNet = formatSignedCryptoMoney(b.netAfterFees);
+       return `
+        <tr>
+         <td><b>${esc(b.coin)}</b></td>
+         <td>${esc((b.pairList || []).join(', ') || b.coin)}</td>
+         <td>${b.count}</td>
+         <td class="pos">+${money(b.wins)}</td>
+         <td class="neg">-${money(Math.abs(b.losses))}</td>
+         <td>-${money(b.fees)}</td>
+         <td class="${bNet.cls}">${esc(bNet.text)}</td>
+        </tr>
+       `;
+      }).join('')}
+     </tbody>
+    </table>
+   </div>
+  ` : '<p class="muted">Ei kryptotapahtumia.</p>'}
+  <h4>Erittely kaupankäyntipareittain</h4>
+  ${pairsArr.length ? `
+   <div class="tablewrap">
+    <table>
+     <thead>
+      <tr>
+       <th>Pari</th>
+       <th>Krypto</th>
+       <th>Kauppoja</th>
+       <th>Voitot (+)</th>
+       <th>Tappiot (-)</th>
+       <th>Kulut</th>
+       <th>Netto (+ / -)</th>
+      </tr>
+     </thead>
+     <tbody>
+      ${pairsArr.map(p => {
+       const pNet = formatSignedCryptoMoney(p.netAfterFees);
+       return `
+        <tr>
+         <td><b>${esc(p.pair)}</b></td>
+         <td>${esc(p.coin)}</td>
+         <td>${p.count}</td>
+         <td class="pos">+${money(p.wins)}</td>
+         <td class="neg">-${money(Math.abs(p.losses))}</td>
+         <td>-${money(p.fees)}</td>
+         <td class="${pNet.cls}">${esc(pNet.text)}</td>
+        </tr>
+       `;
+      }).join('')}
+     </tbody>
+    </table>
+   </div>
+  ` : '<p class="muted">Ei paritietoja.</p>'}
  `;
 
  document.getElementById('dbStatus').textContent =
   'Paikallinen tietokanta käytössä' + (cfg.configured ? ' + Supabase (' + cfg.url + ')' : ' (Supabase-avain puuttuu)') + '. Tositteita: ' +
   receipts.length + '. Kryptotapahtumia: ' + cryptos.length +
   '. Kirjanpitovientejä: ' + sum.entries.length + '.';
-
  updateCryptoSelectionUI();
 }
 
