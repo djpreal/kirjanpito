@@ -157,7 +157,7 @@ Hyväksyttyjä kirjanpidossa
 
 <p>
 Voit kuvata ostokuitin (meno) tai myyntilaskun / maksutositteen (tulo).
-Kuva pakataan automaattisesti, tallennetaan paikalliseen muistiin ja synkronoidaan Supabaseen.
+Kuva pakataan automaattisesti, tallennetaan Supabaseen ja synkronoidaan tietokoneelle käsittelyä varten.
 </p>
 
 <input
@@ -1088,11 +1088,16 @@ async function uploadReceiptBlob(cfg, record) {
 
 async function downloadReceiptBlob(cfg, storagePath, mime) {
  if (!storagePath) return null;
+ // Autentikoitu Storage-reitti toimii bucketin lukuoikeuksien/policyjen mukaan.
+ const encodedPath = storagePath.split('/').map(encodeURIComponent).join('/');
  const res = await fetch(
-  cfg.url + '/storage/v1/object/public/' + RECEIPTS_BUCKET + '/' + encodeURI(storagePath),
+  cfg.url + '/storage/v1/object/' + RECEIPTS_BUCKET + '/' + encodedPath,
   { headers: sbHeaders(cfg) }
  );
- if (!res.ok) return null;
+ if (!res.ok) {
+  const detail = await res.text().catch(() => '');
+  throw new Error('Kuitin lataus Supabase Storagesta epäonnistui (HTTP ' + res.status + ')' + (detail ? ': ' + detail : ''));
+ }
  const rawBlob = await res.blob();
  return mime ? new Blob([rawBlob], { type: mime }) : rawBlob;
 }
@@ -1251,8 +1256,10 @@ async function syncWithSupabase() {
 
   await refresh();
   status.textContent = 'Synkronointi valmis (' + remoteReceipts.length + ' tositetta, ' + remoteCrypto.length + ' kryptotapahtumaa, ' + remoteJournal.length + ' kirjanpitovientiä).';
+  return true;
  } catch (e) {
   status.textContent = 'Synkronointivirhe: ' + e.message;
+  return false;
  }
 }
 
@@ -2386,31 +2393,59 @@ async function requeueErrorReceipts() {
  status.textContent = 'Palautettiin ' + errors.length + ' virheellistä tositetta odottaviksi.';
 }
 
-async function processReceipts() {
+let receiptProcessing = false;
+
+async function processReceipts({ skipSync = false, includeErrors = true, automatic = false } = {}) {
  const status = document.getElementById('processStatus');
  const results = document.getElementById('aiResults');
 
- const cfg = getSupabaseConfig();
- if (cfg.configured) {
-  try { await syncWithSupabase(); } catch (_) {}
- }
-
- const all = await getAll('receipts');
- const pending = all.filter(x => x.status === 'pending' || x.status === 'error');
-
- if (!pending.length) {
-  status.textContent = 'Ei odottavia tai virheellisiä tositteita.';
+ if (receiptProcessing) {
+  status.textContent = 'Kuittien käsittely on jo käynnissä.';
   return;
  }
+ receiptProcessing = true;
 
- const c = ollamaConfig();
+ try {
+  const cfg = getSupabaseConfig();
+  if (cfg.configured && !skipSync) {
+   const synced = await syncWithSupabase();
+   if (!synced) {
+    status.textContent = 'Kuitteja ei käsitelty, koska Supabase-synkronointi epäonnistui. Yritä synkronointia uudelleen.';
+    return;
+   }
+  }
 
- if (!c.vision || !c.text) {
-  alert('Tarkista mallien nimet.');
-  return;
- }
+  const all = await getAll('receipts');
+  const pending = all.filter(x => x.status === 'pending' || (includeErrors && x.status === 'error'));
 
- results.innerHTML = '';
+  if (!pending.length) {
+   status.textContent = automatic
+    ? 'Synkronointi valmis. Ei uusia käsittelemättömiä kuitteja.'
+    : 'Ei odottavia tai virheellisiä tositteita.';
+   return;
+  }
+
+  const c = ollamaConfig();
+  if (!c.vision || !c.text) {
+   status.textContent = 'Ollama-mallien nimet puuttuvat. Tarkista Ollama-asetukset.';
+   return;
+  }
+
+  // Tarkista Ollama ennen käsittelyä, jotta kuitteja ei merkitä virheellisiksi,
+  // jos paikallinen palvelin ei ole käynnissä tai CORS estää yhteyden.
+  try {
+   const ping = await fetch(c.url + '/api/tags');
+   if (!ping.ok) throw new Error('HTTP ' + ping.status);
+  } catch (e) {
+   const msg = 'Paikalliseen Ollamaan ei saada yhteyttä osoitteessa ' + c.url +
+    '. Käynnistä Ollama ja tarkista OLLAMA_ORIGINS/CORS-asetus. Kuitit jätettiin odottamaan. (' + e.message + ')';
+   status.textContent = msg;
+   const ollamaStatus = document.getElementById('ollamaStatus');
+   if (ollamaStatus) ollamaStatus.textContent = msg;
+   return;
+  }
+
+  results.innerHTML = '';
 
  for (let i = 0; i < pending.length; i++) {
   const r = pending[i];
@@ -2538,8 +2573,11 @@ async function processReceipts() {
   }
  }
 
- await refresh();
- status.textContent = 'Käsittely valmis. Tarkista tunnistustulokset ja Kirjanpito-välilehti.';
+  await refresh();
+  status.textContent = 'Käsittely valmis (' + pending.length + ' tositetta). Tarkista tunnistustulokset ja Kirjanpito-välilehti.';
+ } finally {
+  receiptProcessing = false;
+ }
 }
 
 // ==========================================
@@ -3881,7 +3919,20 @@ async function init() {
 
   const cfg = getSupabaseConfig();
   if (cfg.configured) {
-   syncWithSupabase().catch(() => {});
+   document.getElementById('processStatus').textContent =
+    'Haetaan uusia kuitteja Supabasesta...';
+   const synced = await syncWithSupabase();
+   if (synced) {
+    // Käynnistyksessä käsitellään vain uudet pending-kuitit.
+    // Virheelliset kuitit vaativat manuaalisen uudelleenyrityksen.
+    await processReceipts({ skipSync: true, includeErrors: false, automatic: true });
+   } else {
+    document.getElementById('processStatus').textContent =
+     'Automaattinen kuittien käsittely odottaa: Supabase-synkronointi ei onnistunut. Yritä synkronointia uudelleen.';
+   }
+  } else {
+   document.getElementById('processStatus').textContent =
+    'Supabase ei ole määritetty. Pilven kuitteja ei voida hakea.';
   }
  } catch (e) {
   await loadSupabaseConfigToUI();
