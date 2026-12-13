@@ -288,8 +288,8 @@ Tukee pörssien <b>CSV</b>-, <b>Excel (.xlsx / .xls)</b>- ja <b>PDF</b>-raportte
 </p>
 <label>Oletuspörssi tuonnille (jos ei sarakeessa tai rivillä)</label>
 <select id="csvDefaultExchange">
-<option>Binance</option>
 <option>MEXC</option>
+<option>Binance</option>
 <option>Kraken</option>
 <option>Coinbase</option>
 <option>Northcrypto</option>
@@ -308,8 +308,8 @@ Tukee pörssien <b>CSV</b>-, <b>Excel (.xlsx / .xls)</b>- ja <b>PDF</b>-raportte
 
 <label>Pörssi</label>
 <select id="exchange">
-<option>Binance</option>
 <option>MEXC</option>
+<option>Binance</option>
 <option>Kraken</option>
 <option>Coinbase</option>
 <option>Northcrypto</option>
@@ -1407,6 +1407,9 @@ async function showReceipt(id) {
 function extractBaseCoin(rawAsset = '') {
  const clean = String(rawAsset || '').trim().toUpperCase();
  if (!clean) return 'BTC';
+ if (clean.includes('_')) {
+  return clean.split('_')[0];
+ }
  const quotes = ['USDT', 'USDC', 'BUSD', 'EUR', 'USD'];
  for (const q of quotes) {
   if (clean.endsWith(q) && clean.length > q.length) {
@@ -1414,6 +1417,43 @@ function extractBaseCoin(rawAsset = '') {
   }
  }
  return clean;
+}
+
+function extractQuoteCoin(rawAsset = '') {
+ const clean = String(rawAsset || '').trim().toUpperCase();
+ if (!clean) return 'USDC';
+ if (clean.includes('_')) {
+  return clean.split('_')[1] || 'USDC';
+ }
+ const quotes = ['USDT', 'USDC', 'BUSD', 'EUR', 'USD'];
+ for (const q of quotes) {
+  if (clean.endsWith(q) && clean.length > q.length) {
+   return q;
+  }
+ }
+ return 'USDC';
+}
+
+function parseFeeValueAndAsset(rawFee, fallbackQuote = 'USDC', price = 0) {
+ if (rawFee == null) return { feeQuote: 0, feeRawVal: 0, feeAsset: fallbackQuote };
+ if (typeof rawFee === 'number') {
+  return { feeQuote: Math.abs(rawFee), feeRawVal: Math.abs(rawFee), feeAsset: fallbackQuote };
+ }
+ const s = String(rawFee).trim();
+ if (!s) return { feeQuote: 0, feeRawVal: 0, feeAsset: fallbackQuote };
+ const m = s.match(/^([+-]?[0-9.,]+)\s*([A-Za-z0-9_]+)?$/);
+ if (!m) {
+  const num = Math.abs(parseNumberLoose(s));
+  return { feeQuote: num, feeRawVal: num, feeAsset: fallbackQuote };
+ }
+ const val = Math.abs(parseNumberLoose(m[1]));
+ const asset = (m[2] || fallbackQuote).toUpperCase();
+ if (asset === fallbackQuote || asset === 'USDC' || asset === 'USDT' || asset === 'USD' || asset === 'EUR') {
+  return { feeQuote: val, feeRawVal: val, feeAsset: asset };
+ }
+ // Jos kulu on perusvaluutassa (esim. BTC), muunnetaan likimääräiseen noteerausarvoon kurssilla
+ const estQuote = price > 0 ? val * price : 0;
+ return { feeQuote: estQuote, feeRawVal: val, feeAsset: asset };
 }
 
 function formatSignedCryptoMoney(val) {
@@ -1435,6 +1475,7 @@ async function saveCrypto() {
  const rawAsset = document.getElementById('asset').value.trim().toUpperCase();
  const asset = extractBaseCoin(rawAsset);
  const pair = rawAsset || asset;
+ const quote = extractQuoteCoin(pair);
  const quantity = Number(document.getElementById('quantity').value);
  const amount = Number(document.getElementById('cryptoValue').value);
  const type = document.getElementById('tradeType').value;
@@ -1451,6 +1492,7 @@ async function saveCrypto() {
   type,
   asset,
   pair,
+  quote,
   quantity,
   amount,
   closingPnl: 0,
@@ -1487,28 +1529,17 @@ function updateCryptoSelectionUI() {
 
 async function deleteCryptoIds(ids) {
  const cfg = getSupabaseConfig();
- let deletedCount = 0;
-
  for (const id of ids) {
-  if (!id) continue;
-  addTombstone('crypto', id);
-  try {
-   await deleteRecord('crypto', id);
-   deletedCount++;
-  } catch (localErr) {
-   console.warn('Paikallinen kryptopoisto epäonnistui ID:', id, localErr);
-  }
-
+  await deleteRecord('crypto', id);
   if (cfg.configured) {
    try {
-    await deleteRemoteRow(cfg, 'crypto', id);
-    clearTombstone('crypto', id);
-   } catch (_) {
-    // Jätetään tombstone talteen, jotta seuraava synkronointi poistaa pilvestä
-   }
+    await fetch(cfg.url + '/rest/v1/crypto?id=eq.' + encodeURIComponent(id), {
+     method: 'DELETE',
+     headers: sbHeaders(cfg)
+    });
+   } catch (_) {}
   }
  }
- return deletedCount;
 }
 
 async function removeSelectedCrypto() {
@@ -1523,14 +1554,9 @@ async function removeSelectedCrypto() {
 
  if (!confirm(`Poistetaanko ${checkedIds.length} valittua kryptotapahtumaa?`)) return;
 
- const count = await deleteCryptoIds(checkedIds);
- const selAll = document.getElementById('selectAllCrypto');
- if (selAll) {
-  selAll.checked = false;
-  selAll.indeterminate = false;
- }
+ await deleteCryptoIds(checkedIds);
  await refresh();
- alert(`Poistettiin ${count} kryptotapahtumaa.`);
+ alert(`Poistettiin ${checkedIds.length} kryptotapahtumaa.`);
 }
 
 async function removeAllCrypto() {
@@ -1543,20 +1569,24 @@ async function removeAllCrypto() {
  if (!confirm(`Poistetaanko KAIKKI (${all.length} kpl) kryptotapahtumat?`)) return;
 
  const ids = all.map(x => x.id).filter(Boolean);
- const count = await deleteCryptoIds(ids);
- const selAll = document.getElementById('selectAllCrypto');
- if (selAll) {
-  selAll.checked = false;
-  selAll.indeterminate = false;
- }
+ await deleteCryptoIds(ids);
  await refresh();
- alert(`Poistettiin kaikki ${count} kryptotapahtumaa.`);
+ alert(`Poistettiin kaikki ${ids.length} kryptotapahtumaa.`);
 }
 
 async function removeCrypto(id) {
  if (!confirm('Poistetaanko kryptotapahtuma?')) return;
 
- await deleteCryptoIds([id]);
+ await deleteRecord('crypto', id);
+ const cfg = getSupabaseConfig();
+ if (cfg.configured) {
+  try {
+   await fetch(cfg.url + '/rest/v1/crypto?id=eq.' + encodeURIComponent(id), {
+    method: 'DELETE',
+    headers: sbHeaders(cfg)
+   });
+  } catch (_) {}
+ }
  await refresh();
 }
 
@@ -1690,13 +1720,15 @@ function parseRowsToCryptoRecords(rows, defaultExchange) {
   const pairRaw = idxAsset >= 0 ? cols[idxAsset] : '';
   const pair = (pairRaw || 'BTC').toUpperCase();
   const asset = extractBaseCoin(pair);
+  const quote = extractQuoteCoin(pair);
   const rawQty = idxQty >= 0 ? parseNumberLoose(cols[idxQty]) : 0;
   const qty = Math.abs(rawQty);
-  const eurVal = Math.abs(idxValue >= 0 ? parseNumberLoose(cols[idxValue]) : 0);
-  const fee = Math.abs(idxFee >= 0 ? parseNumberLoose(cols[idxFee]) : 0);
+  const quoteVal = Math.abs(idxValue >= 0 ? parseNumberLoose(cols[idxValue]) : 0);
+  const feeParsed = parseFeeValueAndAsset(idxFee >= 0 ? cols[idxFee] : 0, quote, qty > 0 ? quoteVal / qty : 0);
+  const fee = feeParsed.feeQuote;
   const closingPnl = idxPnl >= 0 ? parseNumberLoose(cols[idxPnl]) : 0;
 
-  if (!qty && !eurVal && !fee && !closingPnl) continue;
+  if (!qty && !quoteVal && !fee && !closingPnl) continue;
 
   const marketHint = idxExchange >= 0 ? cols[idxExchange] : '';
   const typeStr = normalizeTradeTypeFromCsv(idxType >= 0 ? cols[idxType] : '', rawQty, marketHint);
@@ -1710,9 +1742,10 @@ function parseRowsToCryptoRecords(rows, defaultExchange) {
    type: typeStr,
    asset,
    pair,
+   quote,
    quantity: qty || 1,
-   amount: eurVal,
-   closingPnl: isClose ? closingPnl : 0,
+   amount: quoteVal,
+   closingPnl: isClose && !typeStr.toLowerCase().includes('spot') ? closingPnl : 0,
    isClose,
    fee,
    date: dateStr,
@@ -1738,7 +1771,7 @@ async function extractTextLinesFromPdf(file) {
   for (const item of content.items || []) {
    const str = String(item.str || '').trim();
    if (!str) continue;
-   const y = Array.isArray(item.transform) ? Math.round(item.transform[5] / 3) * 3 : p * 1000;
+   const y = Array.isArray(item.transform) ? Math.round(item.transform[5] / 2) * 2 : p * 1000;
    const x = Array.isArray(item.transform) ? item.transform[4] : 0;
    if (!byY.has(y)) byY.set(y, []);
    byY.get(y).push({ x, str });
@@ -1752,6 +1785,46 @@ async function extractTextLinesFromPdf(file) {
   }
  }
  return lines;
+}
+
+// MEXC Spot Trade History PDF -rivi:
+// PAIR YYYY-MM-DD HH:MM:SS Buy|Sell FilledPrice ExecutedAmount Total Fee Maker|Taker
+function parseMexcSpotLine(line, defaultExchange) {
+ const m = String(line || '').trim().match(
+  /^([A-Z0-9]+_[A-Z0-9]+)\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})\s+(Buy|Sell)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+[A-Za-z0-9_]+)\s+(Maker|Taker)$/
+ );
+ if (!m) return null;
+
+ const pair = m[1].toUpperCase();
+ const dateStr = m[2];
+ const timeStr = m[3];
+ const side = m[4];
+ const price = Math.abs(parseNumberLoose(m[5]));
+ const qty = Math.abs(parseNumberLoose(m[6]));
+ const totalVal = Math.abs(parseNumberLoose(m[7]));
+ const rawFee = m[8];
+
+ const asset = extractBaseCoin(pair);
+ const quote = extractQuoteCoin(pair);
+ const feeParsed = parseFeeValueAndAsset(rawFee, quote, price);
+ const isSell = side === 'Sell';
+
+ return {
+  id: crypto.randomUUID(),
+  exchange: defaultExchange || 'MEXC',
+  type: isSell ? 'Spot myynti' : 'Spot osto',
+  asset,
+  pair,
+  quote,
+  quantity: qty,
+  amount: totalVal,
+  closingPnl: 0,
+  isClose: isSell,
+  fee: feeParsed.feeQuote,
+  date: dateStr,
+  time: timeStr,
+  created: new Date().toISOString()
+ };
 }
 
 function parseMexcOrderTokens(tokens, defaultExchange) {
@@ -1770,7 +1843,7 @@ function parseMexcOrderTokens(tokens, defaultExchange) {
  const filQty = Math.abs(parseNumberLoose(tokens[10]));
  const filAmt = Math.abs(parseNumberLoose(tokens[12]));
  const closingPnl = parseNumberLoose(tokens[15]);
- const fee = Math.abs(parseNumberLoose(tokens[16]));
+ const feeParsed = parseFeeValueAndAsset(tokens[16], extractQuoteCoin(pair), 0);
  const coin = extractBaseCoin(pair);
  const isClose = side === 'sell';
  const typeStr = `Futures ${isClose ? 'sulkeminen' : 'avaus'} (${side} ${posSide})`;
@@ -1781,11 +1854,12 @@ function parseMexcOrderTokens(tokens, defaultExchange) {
   type: typeStr,
   asset: coin,
   pair,
+  quote: extractQuoteCoin(pair),
   quantity: filQty || 1,
   amount: filAmt,
   closingPnl: isClose ? closingPnl : 0,
   isClose,
-  fee,
+  fee: feeParsed.feeQuote,
   date: dateStr,
   time: timeStr,
   created: new Date().toISOString()
@@ -1797,16 +1871,27 @@ function parsePdfLinesToCryptoRecords(lines, defaultExchange) {
  const exchanges = ['Binance', 'MEXC', 'Kraken', 'Coinbase', 'Northcrypto', 'Bitstamp'];
 
  for (const line of lines) {
+  const spotRec = parseMexcSpotLine(line, defaultExchange);
+  if (spotRec) {
+   records.push(spotRec);
+   continue;
+  }
+
   const tokens = line.trim().split(/\s+/);
-  const mexcRec = parseMexcOrderTokens(tokens, defaultExchange);
-  if (mexcRec) {
-   records.push(mexcRec);
+  const mexcFutRec = parseMexcOrderTokens(tokens, defaultExchange);
+  if (mexcFutRec) {
+   records.push(mexcFutRec);
+   continue;
+  }
+
+  // Ohita otsikko-, yhteenveto- ja sivutekstirivit
+  if (/^(Pairs\s+Time|Export Trade History|Page\s+\d+|Generated)/i.test(line.trim())) {
    continue;
   }
 
   const dateMatch = line.match(/(\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{4})/);
-  const pairMatch = line.match(/\b([A-Z]{2,10}(?:USDT|USDC|BUSD|EUR|USD))\b/i);
-  const assetMatch = line.match(/\b(BTC|ETH|SOL|USDT|USDC|ADA|DOT|XRP|LINK|AVAX|MATIC|POL|BNB|LTC|DOGE)\b/i);
+  const pairMatch = line.match(/\b([A-Z0-9]{2,10}_(?:USDT|USDC|BUSD|EUR|USD)|[A-Z0-9]{2,10}(?:USDT|USDC|BUSD|EUR|USD))\b/i);
+  const assetMatch = line.match(/\b(BTC|ETH|SOL|USDT|USDC|ADA|DOT|XRP|LINK|AVAX|MATIC|POL|BNB|LTC|DOGE|TAO|RENDER|FET|NEAR|MORPHO|TLM|HYPE)\b/i);
   const numMatches = Array.from(line.matchAll(/-?\d+(?:[.,]\d+)?/g)).map(m => parseNumberLoose(m[0]));
 
   if (!dateMatch && !pairMatch && !assetMatch) continue;
@@ -1821,8 +1906,8 @@ function parsePdfLinesToCryptoRecords(lines, defaultExchange) {
 
   const qty = Math.abs(numMatches[0] || 1);
   const amount = numMatches.length >= 2 ? Math.abs(numMatches[1]) : 0;
-  const fee = numMatches.length >= 3 ? Math.abs(numMatches[2]) : 0;
-  const closingPnl = isClose && numMatches.length >= 4 ? numMatches[3] : 0;
+  const fee = numMatches.length >= 3 ? Math.min(Math.abs(numMatches[2]), amount || Math.abs(numMatches[2])) : 0;
+  const closingPnl = isClose && !typeStr.toLowerCase().includes('spot') && numMatches.length >= 4 ? numMatches[3] : 0;
 
   if (!qty && !amount && !fee && !closingPnl) continue;
 
@@ -1832,6 +1917,7 @@ function parsePdfLinesToCryptoRecords(lines, defaultExchange) {
    type: typeStr,
    asset,
    pair,
+   quote: extractQuoteCoin(pair),
    quantity: qty || 1,
    amount,
    closingPnl,
@@ -1853,7 +1939,7 @@ async function importCryptoCSV() {
   return;
  }
 
- const defaultExchange = document.getElementById('csvDefaultExchange')?.value || 'Binance';
+ const defaultExchange = document.getElementById('csvDefaultExchange')?.value || 'MEXC';
  statusEl.textContent = 'Luetaan tiedostoa...';
 
  const lowerName = (file.name || '').toLowerCase();
@@ -1890,6 +1976,9 @@ async function importCryptoCSV() {
   return;
  }
 
+ // Järjestetään kronologisesti ennen tallennusta ja FIFO-laskentaa
+ parsedRecords.sort((a, b) => `${a.date || ''} ${a.time || ''}`.localeCompare(`${b.date || ''} ${b.time || ''}`));
+
  let importedCount = 0;
  for (const record of parsedRecords) {
   await put('crypto', record);
@@ -1909,10 +1998,7 @@ function calculateCryptoFifo(cryptos) {
   `${a.date || ''} ${a.time || ''}`.localeCompare(`${b.date || ''} ${b.time || ''}`)
  );
 
- // FIFO-jonot eriteltyinä spot- ja futures-puolelle
- const spotLotsByAsset = new Map();
- const futuresLotsByAsset = new Map();
-
+ const lotsByAsset = new Map();
  const coinStatsMap = new Map();
  const pairStatsMap = new Map();
 
@@ -1920,8 +2006,6 @@ function calculateCryptoFifo(cryptos) {
  let realizedLosses = 0;
  let grossPnl = 0;
  let totalFees = 0;
- let spotFeesTotal = 0;
- let futuresFeesTotal = 0;
 
  function getCoinStat(coin) {
   if (!coinStatsMap.has(coin)) {
@@ -1934,8 +2018,7 @@ function calculateCryptoFifo(cryptos) {
     grossPnl: 0,
     fees: 0,
     netAfterFees: 0,
-    pairs: new Set(),
-    missingLotsCount: 0
+    pairs: new Set()
    });
   }
   return coinStatsMap.get(coin);
@@ -1964,76 +2047,50 @@ function calculateCryptoFifo(cryptos) {
   const coin = extractBaseCoin(tx.asset || tx.pair || 'BTC');
   const pair = String(tx.pair || tx.asset || coin).toUpperCase();
   const type = String(tx.type || '').toLowerCase();
-  const isFutures = type.includes('future') || type.includes('perpetual') || type.includes('perp') || type.includes('swap');
-  const isSpot = !isFutures && (type.includes('spot') || (!type.includes('funding') && !type.includes('siirto') && !type.includes('transfer')));
-
   const qty = Math.abs(Number(tx.quantity || 0));
-  const eurVal = Math.abs(Number(tx.amount || 0));
+  const val = Math.abs(Number(tx.amount || 0));
   const fee = Math.abs(Number(tx.fee || 0));
-  const hasCloseKeyword = type.includes('myynti') || type.includes('sulkeminen') || type.includes('sell') || type.includes('close');
-  const hasOpenKeyword = type.includes('osto') || type.includes('avaus') || type.includes('buy') || type.includes('open');
-  const explicitPnl = Number(tx.closingPnl);
+  const isSpot = type.includes('spot');
+  const hasExplicitFutClose = !isSpot && (type.includes('sulkeminen') || type.includes('close')) && Number.isFinite(Number(tx.closingPnl)) && Number(tx.closingPnl) !== 0;
 
   totalFees += fee;
-  if (isFutures) {
-   futuresFeesTotal += fee;
-  } else if (isSpot) {
-   spotFeesTotal += fee;
-  }
 
   const cStat = getCoinStat(coin);
   cStat.count += 1;
-  cStat.volume += eurVal;
+  cStat.volume += val;
   cStat.fees += fee;
   cStat.pairs.add(pair);
 
   const pStat = getPairStat(pair, coin);
   pStat.count += 1;
-  pStat.volume += eurVal;
+  pStat.volume += val;
   pStat.fees += fee;
 
-  const lotsMap = isFutures ? futuresLotsByAsset : spotLotsByAsset;
-  if (!lotsMap.has(coin)) lotsMap.set(coin, []);
-  const queue = lotsMap.get(coin);
+  if (!lotsByAsset.has(coin)) lotsByAsset.set(coin, []);
+  const queue = lotsByAsset.get(coin);
 
-  // Lasketaan rivitulos (ennen kuluja), jotta kulu vähennetään vain kerran nettotuloksessa.
-  // Jos ostossa on erillinen kulu, ostohinta ilman kulua on eurVal; jos myynnissä on tuotto eurVal,
-  // hankintameno on FIFO-lotin yksikköhintojen summa.
   let rowPnl = 0;
 
-  if (hasCloseKeyword && Number.isFinite(explicitPnl) && Math.abs(explicitPnl) > 0) {
-   rowPnl = explicitPnl;
-  } else if (hasOpenKeyword) {
-   if (qty > 0 && eurVal > 0) {
-    queue.push({ qty, unitCost: eurVal / qty });
+  if (hasExplicitFutClose) {
+   rowPnl = Number(tx.closingPnl) - fee;
+  } else if (type.includes('osto') || type.includes('avaus') || type.includes('buy') || type.includes('open')) {
+   if (qty > 0) {
+    const costBasis = val + fee;
+    queue.push({ qty, unitCost: costBasis / qty });
    }
-  } else if (hasCloseKeyword) {
+  } else if (type.includes('myynti') || type.includes('sulkeminen') || type.includes('sell') || type.includes('close')) {
    let rem = qty;
    let allocatedCost = 0;
-   let matchedQty = 0;
-
    while (rem > 0 && queue.length > 0) {
     const lot = queue[0];
     const take = Math.min(rem, lot.qty);
     allocatedCost += take * lot.unitCost;
-    matchedQty += take;
     lot.qty -= take;
     rem -= take;
     if (lot.qty <= 1e-12) queue.shift();
    }
-
-   if (rem > 1e-9) {
-    cStat.missingLotsCount += 1;
-   }
-
-   // Jos koko myyntimäärälle ei löydy ostolotteja, suhteutetaan tuotto vain täsmänneeseen osaan,
-   // jottei puuttuva hankintahinta vääristä tulosta täysin virheelliseksi.
-   if (matchedQty > 0 && qty > 0) {
-    const matchedProceeds = eurVal * (matchedQty / qty);
-    rowPnl = matchedProceeds - allocatedCost;
-   } else if (queue.length === 0 && Number.isFinite(explicitPnl)) {
-    rowPnl = explicitPnl;
-   }
+   const netProceeds = Math.max(0, val - fee);
+   rowPnl = netProceeds - allocatedCost;
   }
 
   tx._rowPnl = rowPnl;
@@ -2054,24 +2111,22 @@ function calculateCryptoFifo(cryptos) {
  });
 
  coinStatsMap.forEach(c => {
-  c.netAfterFees = c.grossPnl - c.fees;
+  c.netAfterFees = c.grossPnl;
   c.pairList = Array.from(c.pairs);
  });
  pairStatsMap.forEach(p => {
-  p.netAfterFees = p.grossPnl - p.fees;
+  p.netAfterFees = p.grossPnl;
  });
 
  const byCoin = Array.from(coinStatsMap.values()).sort((a, b) => b.count - a.count);
  const byPair = Array.from(pairStatsMap.values()).sort((a, b) => b.count - a.count);
- const netPnlAfterFees = grossPnl - totalFees;
+ const netPnlAfterFees = grossPnl;
 
  return {
   realizedGains,
   realizedLosses,
   grossPnl,
   totalFees,
-  spotFeesTotal,
-  futuresFeesTotal,
   netPnlAfterFees,
   byCoin,
   byPair
