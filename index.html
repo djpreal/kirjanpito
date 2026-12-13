@@ -358,6 +358,7 @@ Tukee pörssien <b>CSV</b>-, <b>Excel (.xlsx / .xls)</b>- ja <b>PDF</b>-raportte
 <button type="button" class="danger" id="deleteAllCryptoBtn">Poista kaikki kryptot</button>
 <span class="muted" id="cryptoSelectionCount" style="align-self:center">0 valittu</span>
 </div>
+<div id="cryptoPagination" class="actions" style="align-items:center;margin:10px 0"></div>
 <div class="tablewrap">
 <table>
 <thead>
@@ -682,6 +683,23 @@ function put(name, value) {
   } catch (e) {
    reject(e);
   }
+ });
+}
+
+function putMany(name, values) {
+ return new Promise((resolve, reject) => {
+  let tx;
+  try {
+   tx = db.transaction(name, 'readwrite');
+   const os = tx.objectStore(name);
+   for (const value of values || []) {
+    if (value?.id && ['receipts', 'crypto', 'journal'].includes(name)) clearTombstone(name, value.id);
+    os.put(value);
+   }
+   tx.oncomplete = () => resolve();
+   tx.onerror = () => reject(tx.error || new Error('Erätallennus epäonnistui.'));
+   tx.onabort = () => reject(tx.error || new Error('Erätallennus keskeytyi.'));
+  } catch (e) { try { tx?.abort(); } catch (_) {} reject(e); }
  });
 }
 
@@ -1132,6 +1150,27 @@ async function syncRowToSupabase(table, row) {
  if (!cfg.configured) return;
  if (row?.id && isTombstoned(table, row.id)) return;
  await upsertTableRow(cfg, table, row);
+}
+
+async function syncRowsToSupabase(table, rows, batchSize = 500) {
+ const cfg = getSupabaseConfig();
+ if (!cfg.configured) return { synced: 0, skipped: true };
+ const clean = (rows || []).filter(row => row?.id && !isTombstoned(table, row.id));
+ let synced = 0;
+ for (let i = 0; i < clean.length; i += batchSize) {
+  const batch = clean.slice(i, i + batchSize);
+  const res = await fetch(cfg.url + '/rest/v1/' + table + '?on_conflict=id', {
+   method: 'POST',
+   headers: sbHeaders(cfg, {
+    'Content-Type': 'application/json',
+    'Prefer': 'resolution=merge-duplicates,return=minimal'
+   }),
+   body: JSON.stringify(batch)
+  });
+  if (!res.ok) throw Error('Taulun ' + table + ' erätallennus epäonnistui (HTTP ' + res.status + '): ' + await res.text());
+  synced += batch.length;
+ }
+ return { synced, skipped: false };
 }
 
 async function flushTombstonesToSupabase(cfg) {
@@ -1845,7 +1884,7 @@ function parseMexcOrderTokens(tokens, defaultExchange) {
  const closingPnl = parseNumberLoose(tokens[15]);
  const feeParsed = parseFeeValueAndAsset(tokens[16], extractQuoteCoin(pair), 0);
  const coin = extractBaseCoin(pair);
- const isClose = side === 'sell';
+ const isClose = (posSide === 'long' && side === 'sell') || (posSide === 'short' && side === 'buy');
  const typeStr = `Futures ${isClose ? 'sulkeminen' : 'avaus'} (${side} ${posSide})`;
 
  return {
@@ -1979,157 +2018,115 @@ async function importCryptoCSV() {
  // Järjestetään kronologisesti ennen tallennusta ja FIFO-laskentaa
  parsedRecords.sort((a, b) => `${a.date || ''} ${a.time || ''}`.localeCompare(`${b.date || ''} ${b.time || ''}`));
 
- let importedCount = 0;
- for (const record of parsedRecords) {
-  await put('crypto', record);
-  try { await syncRowToSupabase('crypto', record); } catch (_) {}
-  importedCount++;
+ const importedCount = parsedRecords.length;
+ cryptoTablePage = 0;
+ statusEl.textContent = `Tallennetaan ${importedCount.toLocaleString('fi-FI')} tapahtumaa paikallisesti...`;
+ await putMany('crypto', parsedRecords);
+ let cloudMessage = 'Pilvisynkronointi ei käytössä.';
+ try {
+  const cloud = await syncRowsToSupabase('crypto', parsedRecords, 500);
+  cloudMessage = cloud.skipped ? 'Pilvisynkronointi ei käytössä.' : `Pilveen synkronoitu ${cloud.synced.toLocaleString('fi-FI')} tapahtumaa.`;
+ } catch (e) {
+  cloudMessage = 'Paikallinen tuonti onnistui, mutta pilvisynkronointi epäonnistui: ' + e.message;
  }
-
  await refresh();
- statusEl.textContent = `Tuotiin ${importedCount} kryptotapahtumaa tiedostosta (${file.name}).`;
- if (importedCount > 0) {
-  alert(`Tuotiin ${importedCount} kryptotapahtumaa.`);
- }
+ statusEl.textContent = `Tuotiin ${importedCount.toLocaleString('fi-FI')} kryptotapahtumaa (${file.name}). ${cloudMessage}`;
+ if (importedCount > 0) alert(`Tuotiin ${importedCount.toLocaleString('fi-FI')} kryptotapahtumaa.`);
 }
 
 function calculateCryptoFifo(cryptos) {
+ // Spot käyttää yhteistä kolikkokohtaista FIFO:ta. Futures/Perpetual ei koskaan
+ // lisää eikä kuluta Spot-hankintaeriä.
  const list = [...(cryptos || [])].sort((a, b) =>
   `${a.date || ''} ${a.time || ''}`.localeCompare(`${b.date || ''} ${b.time || ''}`)
  );
+ const lotsByAsset = new Map(), coinStatsMap = new Map(), pairStatsMap = new Map();
+ let realizedGains = 0, realizedLosses = 0, grossPnl = 0, totalFees = 0;
+ let spotNetPnl = 0, futuresGrossPnl = 0, futuresFees = 0, missingLotsCount = 0;
 
- const lotsByAsset = new Map();
- const coinStatsMap = new Map();
- const pairStatsMap = new Map();
-
- let realizedGains = 0;
- let realizedLosses = 0;
- let grossPnl = 0;
- let totalFees = 0;
-
- function getCoinStat(coin) {
-  if (!coinStatsMap.has(coin)) {
-   coinStatsMap.set(coin, {
-    coin,
-    count: 0,
-    volume: 0,
-    wins: 0,
-    losses: 0,
-    grossPnl: 0,
-    fees: 0,
-    netAfterFees: 0,
-    pairs: new Set()
-   });
-  }
+ const getCoinStat = coin => {
+  if (!coinStatsMap.has(coin)) coinStatsMap.set(coin, {
+   coin, count: 0, volume: 0, wins: 0, losses: 0, grossPnl: 0,
+   fees: 0, netAfterFees: 0, pairs: new Set(), missingLotsCount: 0
+  });
   return coinStatsMap.get(coin);
- }
-
- function getPairStat(pair, coin) {
+ };
+ const getPairStat = (pair, coin) => {
   const key = `${pair} (${coin})`;
-  if (!pairStatsMap.has(key)) {
-   pairStatsMap.set(key, {
-    key,
-    pair,
-    coin,
-    count: 0,
-    volume: 0,
-    wins: 0,
-    losses: 0,
-    grossPnl: 0,
-    fees: 0,
-    netAfterFees: 0
-   });
-  }
+  if (!pairStatsMap.has(key)) pairStatsMap.set(key, {
+   key, pair, coin, count: 0, volume: 0, wins: 0, losses: 0,
+   grossPnl: 0, fees: 0, netAfterFees: 0
+  });
   return pairStatsMap.get(key);
- }
+ };
 
- list.forEach(tx => {
+ for (const tx of list) {
   const coin = extractBaseCoin(tx.asset || tx.pair || 'BTC');
   const pair = String(tx.pair || tx.asset || coin).toUpperCase();
   const type = String(tx.type || '').toLowerCase();
   const qty = Math.abs(Number(tx.quantity || 0));
   const val = Math.abs(Number(tx.amount || 0));
   const fee = Math.abs(Number(tx.fee || 0));
-  const isSpot = type.includes('spot');
-  const hasExplicitFutClose = !isSpot && (type.includes('sulkeminen') || type.includes('close')) && Number.isFinite(Number(tx.closingPnl)) && Number(tx.closingPnl) !== 0;
-
+  const isFutures = /future|perpetual|perp|swap/.test(type);
+  const isSpot = !isFutures && (type.includes('spot') || /osto|myynti|buy|sell/.test(type));
+  const c = getCoinStat(coin), p = getPairStat(pair, coin);
   totalFees += fee;
-
-  const cStat = getCoinStat(coin);
-  cStat.count += 1;
-  cStat.volume += val;
-  cStat.fees += fee;
-  cStat.pairs.add(pair);
-
-  const pStat = getPairStat(pair, coin);
-  pStat.count += 1;
-  pStat.volume += val;
-  pStat.fees += fee;
-
-  if (!lotsByAsset.has(coin)) lotsByAsset.set(coin, []);
-  const queue = lotsByAsset.get(coin);
+  c.count++; c.volume += val; c.fees += fee; c.pairs.add(pair);
+  p.count++; p.volume += val; p.fees += fee;
 
   let rowPnl = 0;
-
-  if (hasExplicitFutClose) {
-   rowPnl = Number(tx.closingPnl) - fee;
-  } else if (type.includes('osto') || type.includes('avaus') || type.includes('buy') || type.includes('open')) {
-   if (qty > 0) {
-    const costBasis = val + fee;
-    queue.push({ qty, unitCost: costBasis / qty });
+  if (isFutures) {
+   futuresFees += fee;
+   const isClose = /sulkeminen|close/.test(type) || tx.isClose === true;
+   if (isClose) {
+    const pnl = Number(tx.closingPnl);
+    if (Number.isFinite(pnl)) {
+     futuresGrossPnl += pnl;
+     rowPnl = pnl - fee;
+    } else tx._fifoWarning = 'Futures-sulkemiselta puuttuu toteutunut PnL.';
+   } else rowPnl = -fee;
+  } else if (isSpot) {
+   if (!lotsByAsset.has(coin)) lotsByAsset.set(coin, []);
+   const queue = lotsByAsset.get(coin);
+   const isBuy = /osto|buy|avaus|open/.test(type);
+   const isSell = /myynti|sell|sulkeminen|close/.test(type);
+   if (isBuy && qty > 0) queue.push({ qty, unitCost: (val + fee) / qty });
+   else if (isSell && qty > 0) {
+    let rem = qty, allocatedCost = 0;
+    while (rem > 1e-12 && queue.length) {
+     const lot = queue[0], take = Math.min(rem, lot.qty);
+     allocatedCost += take * lot.unitCost;
+     lot.qty -= take; rem -= take;
+     if (lot.qty <= 1e-12) queue.shift();
+    }
+    const matched = qty - rem;
+    if (rem > 1e-10) {
+     missingLotsCount++; c.missingLotsCount++;
+     tx._fifoWarning = `FIFO-hankinta puuttuu ${rem} ${coin}`;
+    }
+    // Tuntemattomalle hankintahinnalle ei oleteta nollaa: vain täsmäytetty osuus tuloutetaan.
+    rowPnl = (Math.max(0, val - fee) * matched / qty) - allocatedCost;
+    spotNetPnl += rowPnl;
    }
-  } else if (type.includes('myynti') || type.includes('sulkeminen') || type.includes('sell') || type.includes('close')) {
-   let rem = qty;
-   let allocatedCost = 0;
-   while (rem > 0 && queue.length > 0) {
-    const lot = queue[0];
-    const take = Math.min(rem, lot.qty);
-    allocatedCost += take * lot.unitCost;
-    lot.qty -= take;
-    rem -= take;
-    if (lot.qty <= 1e-12) queue.shift();
-   }
-   const netProceeds = Math.max(0, val - fee);
-   rowPnl = netProceeds - allocatedCost;
+  } else if (type.includes('funding')) {
+   tx._fifoWarning = 'Funding-rivi: maksun/saamisen suunta on tarkistettava erikseen.';
   }
 
   tx._rowPnl = rowPnl;
+  c.grossPnl += rowPnl; p.grossPnl += rowPnl; grossPnl += rowPnl;
+  if (rowPnl > 0) { realizedGains += rowPnl; c.wins += rowPnl; p.wins += rowPnl; }
+  else if (rowPnl < 0) { realizedLosses += rowPnl; c.losses += rowPnl; p.losses += rowPnl; }
+ }
 
-  if (rowPnl > 0) {
-   realizedGains += rowPnl;
-   cStat.wins += rowPnl;
-   pStat.wins += rowPnl;
-  } else if (rowPnl < 0) {
-   realizedLosses += rowPnl;
-   cStat.losses += rowPnl;
-   pStat.losses += rowPnl;
-  }
-
-  grossPnl += rowPnl;
-  cStat.grossPnl += rowPnl;
-  pStat.grossPnl += rowPnl;
- });
-
- coinStatsMap.forEach(c => {
-  c.netAfterFees = c.grossPnl;
-  c.pairList = Array.from(c.pairs);
- });
- pairStatsMap.forEach(p => {
-  p.netAfterFees = p.grossPnl;
- });
-
- const byCoin = Array.from(coinStatsMap.values()).sort((a, b) => b.count - a.count);
- const byPair = Array.from(pairStatsMap.values()).sort((a, b) => b.count - a.count);
- const netPnlAfterFees = grossPnl;
-
+ const futuresNetPnl = futuresGrossPnl - futuresFees;
+ const netPnlAfterFees = spotNetPnl + futuresNetPnl;
+ coinStatsMap.forEach(c => { c.netAfterFees = c.grossPnl; c.pairList = Array.from(c.pairs); });
+ pairStatsMap.forEach(p => { p.netAfterFees = p.grossPnl; });
  return {
-  realizedGains,
-  realizedLosses,
-  grossPnl,
-  totalFees,
-  netPnlAfterFees,
-  byCoin,
-  byPair
+  realizedGains, realizedLosses, grossPnl, totalFees, netPnlAfterFees,
+  spotNetPnl, futuresGrossPnl, futuresFees, futuresNetPnl, missingLotsCount,
+  byCoin: Array.from(coinStatsMap.values()).sort((a, b) => b.count - a.count),
+  byPair: Array.from(pairStatsMap.values()).sort((a, b) => b.count - a.count)
  };
 }
 
@@ -2936,8 +2933,8 @@ function calculateAccountingSummary(receipts, journal, cryptos) {
  };
 
  const cryptoFifo = calculateCryptoFifo(cryptoList);
- // cryptoFifo.grossPnl on toteutunut myynti-/sulkemistulos ennen kuluja, ja cryptoFees vähennetään kerran.
- const operatingResult = incomeNet - expenseNetResult + cryptoFifo.grossPnl - cryptoFees;
+ // Kryptojen nettoprofit sisältää Spot- ja Futures-kulut jo laskennassa.
+ const operatingResult = incomeNet - expenseNetResult + cryptoFifo.netPnlAfterFees;
  const vatBalance = outputVat - deductibleInputVat;
 
  return {
@@ -2963,6 +2960,9 @@ function calculateAccountingSummary(receipts, journal, cryptos) {
   byCategory
  };
 }
+
+let cryptoTablePage = 0;
+const CRYPTO_TABLE_PAGE_SIZE = 250;
 
 async function refresh() {
  if (!db) return;
@@ -3067,7 +3067,7 @@ async function refresh() {
   const g = money(sum.cryptoFifo?.realizedGains || 0);
   const l = money(Math.abs(sum.cryptoFifo?.realizedLosses || 0));
   const f = money(sum.cryptoFees || 0);
-  cPnlLbl.textContent = `Voitot +${g} · Tappiot -${l} · Kulut -${f}`;
+  cPnlLbl.textContent = `Spot netto: ${money(sum.cryptoFifo?.spotNetPnl || 0)} · Futures netto: ${money(sum.cryptoFifo?.futuresNetPnl || 0)} · Kulut yhteensä: ${f}`;
  }
  const sVolEl = document.getElementById('cryptoSpotVolume');
  const sMetaEl = document.getElementById('cryptoSpotMeta');
@@ -3097,7 +3097,7 @@ async function refresh() {
        </div>
        <div class="${sNet.cls}" style="font-size:17px;margin:5px 0">Netto: ${esc(sNet.text)}</div>
        <div class="muted">
-        Tulos (ennen kuluja): <span class="${sGross.cls}">${esc(sGross.text)}</span><br>
+        Tulos (kulut huomioitu): <span class="${sGross.cls}">${esc(sGross.text)}</span><br>
         Voitot: <span class="pos">+${money(b.wins)}</span> · Tappiot: <span class="neg">-${money(Math.abs(b.losses))}</span><br>
         Kulut: -${money(b.fees)} · Parit: ${esc((b.pairList || []).join(', ') || b.coin)}${missWarn}
        </div>
@@ -3108,8 +3108,23 @@ async function refresh() {
   ` : '<p class="muted">Ei kryptotapahtumia.</p>';
  }
 
+ const cryptoSortedForTable = cryptos.slice().sort((a, b) =>
+  `${b.date || ''} ${b.time || ''}`.localeCompare(`${a.date || ''} ${a.time || ''}`)
+ );
+ const cryptoPageCount = Math.max(1, Math.ceil(cryptoSortedForTable.length / CRYPTO_TABLE_PAGE_SIZE));
+ cryptoTablePage = Math.min(cryptoTablePage, cryptoPageCount - 1);
+ const cryptoPageRows = cryptoSortedForTable.slice(
+  cryptoTablePage * CRYPTO_TABLE_PAGE_SIZE,
+  (cryptoTablePage + 1) * CRYPTO_TABLE_PAGE_SIZE
+ );
+ const pager = document.getElementById('cryptoPagination');
+ if (pager) pager.innerHTML = `
+  <span class="muted">Näytetään ${cryptoSortedForTable.length ? cryptoTablePage * CRYPTO_TABLE_PAGE_SIZE + 1 : 0}–${Math.min((cryptoTablePage + 1) * CRYPTO_TABLE_PAGE_SIZE, cryptoSortedForTable.length)} / ${cryptoSortedForTable.length.toLocaleString('fi-FI')}</span>
+  <button type="button" class="secondary" data-action="crypto-page-prev" ${cryptoTablePage === 0 ? 'disabled' : ''}>Edellinen</button>
+  <button type="button" class="secondary" data-action="crypto-page-next" ${cryptoTablePage >= cryptoPageCount - 1 ? 'disabled' : ''}>Seuraava</button>
+ `;
  document.getElementById('cryptoRows').innerHTML =
-  cryptos.map(x => {
+  cryptoPageRows.map(x => {
    const coin = extractBaseCoin(x.asset || x.pair || 'BTC');
    const pair = esc(x.pair || x.asset || coin);
    const rowRes = formatSignedCryptoMoney(x._rowPnl ?? x.closingPnl ?? 0);
@@ -3801,6 +3816,16 @@ function bindUIEvents() {
   if (!btn) return;
   const action = btn.dataset.action;
   const id = btn.dataset.id;
+  if (action === 'crypto-page-prev') {
+   cryptoTablePage = Math.max(0, cryptoTablePage - 1);
+   refresh().catch(e => console.error(e));
+   return;
+  }
+  if (action === 'crypto-page-next') {
+   cryptoTablePage++;
+   refresh().catch(e => console.error(e));
+   return;
+  }
   if (!id) return;
 
   if (action === 'show-receipt') {
